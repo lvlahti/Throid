@@ -3950,4 +3950,8 @@
     <string name="lan_network_hotspot">Hotspot</string>
     <string name="lan_network_usb">USB</string>
     <string name="lan_network_bluetooth">Bluetooth</string>
+    <string name="desktop_log_filter_hint">Filter logs…</string>
+    <string name="desktop_log_clear">Clear</string>
+    <string name="desktop_full_view">Full View</string>
+    <string name="desktop_ping">Ping</string>
 </resources>

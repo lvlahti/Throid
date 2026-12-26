@@ -3768,4 +3768,8 @@
     <string name="lan_network_hotspot">Точка доступа</string>
     <string name="lan_network_usb">USB</string>
     <string name="lan_network_bluetooth">Bluetooth</string>
+    <string name="desktop_log_filter_hint">Фильтр логов…</string>
+    <string name="desktop_log_clear">Очистить</string>
+    <string name="desktop_full_view">Полный вид</string>
+    <string name="desktop_ping">Пинг</string>
 </resources>

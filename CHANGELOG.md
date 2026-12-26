@@ -28,6 +28,16 @@ All notable changes to **Throid** are documented in this file.
 - Normalized `.lowercase(Locale.ROOT)` in `ConnectionsFragment`, `GroupSwitcherDialog`, and `CommandPaletteDialog`.
 - Updated `CommandPaletteDialog` to use `switchServiceMode()`, `startSelectedProfile()`, `R.id.nav_backup`, and `simple_list_item_1`.
 - Replaced obsolete `ToolsFragment` / `nav_tools` references with `BackupHostFragment` / `nav_backup` and exposed `NetworkActionsFragment`, `RootSettingsFragment`, and `IpListsActivity` in Desktop Settings.
+
+### Fixed — UI & Visual Polish Audit
+- Gave all 5 Throne desktop themes fixed Material polarity bases (`Theme.SagerNet.ThroneDarkBase` / `Theme.SagerNet.ThroneLightBase` + dialog bases), high-contrast dark theme button/accent tokens (`Widget.SagerNet.Button.ThroneQDark`, `Widget.SagerNet.Button.ThroneBlackSoft`), matching overflow popup themes (`?attr/thronePopupTheme`), and removed dark night-mode card overrides for fixed-light themes (`ThroneFlatGray`, `ThroneLightBlue`, `ThroneSoftPink`).
+- Guarded AMOLED overlay from overriding fixed-light Throne themes, updated `ThemedActivity` / `MainActivity` to derive status bar and navigation bar icon contrast from `?attr/throneToolbarBg` / `?attr/throneStatusBarBg`, added `Theme.hasLightToolbar()` for toolbar tinting, and switched `JsonEditorActivity` to `Theme.isDarkTheme()`.
+- Switched `layout_route.xml` / `layout_group.xml` fast-scroll thumb colors to `?attr/throneRunningMark` / `?attr/throneBorder` and `layout_runtime_stats.xml` button style to `?attr/materialButtonOutlinedStyle`.
+- Eliminated duplicate headers/back buttons inside `MainActivity` via `ToolbarFragment.usesDesktopSubscreenBar` (`Settings`, `About`, `Backup`, `Runtime Stats` use the compact subscreen bar; toolbar-action screens keep their single app bar).
+- Removed the duplicate group list overflow button beside `btn_table_groups` in desktop mode, hid desktop-only table buttons in profile-picker mode, and fixed tab overflow width calculation to measure `tabLayout.width`.
+- Added display-cutout (`displayCutout()`) horizontal insets across `MainActivity` desktop chrome and avoided double bottom inset padding inside `MainActivity`-hosted fragments via `applyListInsets(bottom = activity !is MainActivity)`.
+- Wrapped `ColorPickerPreference` swatch grid in a `ScrollView`, replaced white-only outlines with contrast-aware outlines on dark/light surfaces, and highlighted the active theme swatch.
+- Localized desktop Settings sub-tabs, monitoring panel labels, row drawer `Ping`, and `Back to Servers` button with RTL-mirrored `ic_desktop_back_14`; made portrait top-bar menu buttons `wrap_content`, added ellipsis/padding on landscape/tablet menu buttons, added `/s` throughput units to status bar speeds, added Live Graphs to the Tools menu, and measured chart legends dynamically to avoid colliding with peak labels.
 - Fixed upstream stale unit tests (`TestSettingsContractTest`, `ThrBackupTest`, `OfficialRoutePresetsTest`) and added `DisconnectStateRegressionTest`.
 
 ## [1.1.2] - 2026-12-10

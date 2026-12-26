@@ -66,12 +66,23 @@ class TimeSeriesChartView @JvmOverloads constructor(
         val peak = buckets.maxOfOrNull { it.totalBytes } ?: 0L
         textPaint.textSize = 10f * density
         textPaint.color = mutedColor
-        val peakLabel = if (peak > 0L) Formatter.formatShortFileSize(context, peak) else "0 B"
-        canvas.drawText("Peak: $peakLabel", padLeft + 2f * density, padTop - 4f * density, textPaint)
-        textPaint.color = proxyColor
-        canvas.drawText("■ Proxy", padLeft + w - 108f * density, padTop - 4f * density, textPaint)
-        textPaint.color = directColor
-        canvas.drawText("■ Direct", padLeft + w - 52f * density, padTop - 4f * density, textPaint)
+        val peakLabel = "Peak: " + if (peak > 0L) Formatter.formatShortFileSize(context, peak) else "0 B"
+        val peakRight = padLeft + 2f * density + textPaint.measureText(peakLabel)
+        canvas.drawText(peakLabel, padLeft + 2f * density, padTop - 4f * density, textPaint)
+        val legendY = padTop - 4f * density
+        val legendGap = 10f * density
+        val directText = "■ Direct"
+        val proxyText = "■ Proxy"
+        val directW = textPaint.measureText(directText)
+        val proxyW = textPaint.measureText(proxyText)
+        val directX = padLeft + w - directW
+        val proxyX = directX - legendGap - proxyW
+        if (proxyX > peakRight + legendGap) {
+            textPaint.color = proxyColor
+            canvas.drawText(proxyText, proxyX, legendY, textPaint)
+            textPaint.color = directColor
+            canvas.drawText(directText, directX, legendY, textPaint)
+        }
 
         if (buckets.isEmpty() || peak <= 0L) {
             textPaint.color = mutedColor

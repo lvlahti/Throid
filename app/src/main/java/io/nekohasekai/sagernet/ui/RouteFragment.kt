@@ -139,7 +139,7 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             requireContext().packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
         toolbar?.setOnMenuItemClickListener(this)
         list = view.findViewById(R.id.route_list)
-        list.applyListInsets()
+        list.applyListInsets(bottom = activity !is MainActivity)
         list.layoutManager = FixedLinearLayoutManager(list)
         list.adapter = adapter
         dragger.attachToRecyclerView(list)

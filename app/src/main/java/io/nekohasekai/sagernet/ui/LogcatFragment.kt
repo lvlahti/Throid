@@ -183,9 +183,10 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
         )
         highlighter = LogHighlighter(LogPalette.of(binding.textview))
 
-        binding.scroolview.applyListInsets(ime = true)
+        val inStandalone = activity !is MainActivity
+        binding.scroolview.applyListInsets(ime = true, bottom = inStandalone)
         binding.logFilterBar.applyInsetPadding(horizontal = true)
-        binding.logJumpLatest.applyInsetMargin(bottom = true, horizontal = true, ime = true)
+        binding.logJumpLatest.applyInsetMargin(bottom = inStandalone, horizontal = true, ime = true)
 
         // Follow mode tracks where the user leaves the scroll position; content changes only snap it back down.
         binding.scroolview.setOnScrollChangeListener { _, _, scrollY, _, _ -> onScrolled(scrollY) }

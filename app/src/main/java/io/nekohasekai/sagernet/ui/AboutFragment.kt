@@ -26,12 +26,14 @@ import io.nekohasekai.sagernet.widget.applyListInsets
 
 class AboutFragment : ToolbarFragment(R.layout.layout_about) {
 
+    override val usesDesktopSubscreenBar: Boolean = true
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
         val binding = LayoutAboutBinding.bind(view)
 
-        binding.aboutScroll.applyListInsets()
+        binding.aboutScroll.applyListInsets(bottom = activity !is MainActivity)
         toolbar?.setTitle(R.string.menu_about)
 
         binding.license.maxLines = LICENSE_COLLAPSED_MAX_LINES

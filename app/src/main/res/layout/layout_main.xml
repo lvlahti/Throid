@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/desktop_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -35,15 +36,19 @@
                 <!-- 1. Program -->
                 <LinearLayout
                     android:id="@+id/btn_menu_program"
-                    android:layout_width="58dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="44dp"
                     android:layout_marginEnd="4dp"
                     android:background="@drawable/bg_desktop_toolbar_btn"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
+                    android:minWidth="56dp"
                     android:orientation="vertical"
-                    android:padding="2dp">
+                    android:paddingStart="6dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="6dp"
+                    android:paddingBottom="2dp">
 
                     <ImageView
                         android:layout_width="18dp"
@@ -65,15 +70,19 @@
                 <!-- 2. Settings -->
                 <LinearLayout
                     android:id="@+id/btn_menu_settings"
-                    android:layout_width="58dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="44dp"
                     android:layout_marginEnd="4dp"
                     android:background="@drawable/bg_desktop_toolbar_btn"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
+                    android:minWidth="56dp"
                     android:orientation="vertical"
-                    android:padding="2dp">
+                    android:paddingStart="6dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="6dp"
+                    android:paddingBottom="2dp">
 
                     <ImageView
                         android:layout_width="18dp"
@@ -95,15 +104,19 @@
                 <!-- 3. Groups -->
                 <LinearLayout
                     android:id="@+id/btn_menu_groups"
-                    android:layout_width="56dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="44dp"
                     android:layout_marginEnd="4dp"
                     android:background="@drawable/bg_desktop_toolbar_btn"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
+                    android:minWidth="56dp"
                     android:orientation="vertical"
-                    android:padding="2dp">
+                    android:paddingStart="6dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="6dp"
+                    android:paddingBottom="2dp">
 
                     <ImageView
                         android:layout_width="18dp"
@@ -125,15 +138,19 @@
                 <!-- 4. Routing -->
                 <LinearLayout
                     android:id="@+id/btn_menu_routing"
-                    android:layout_width="58dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="44dp"
                     android:layout_marginEnd="4dp"
                     android:background="@drawable/bg_desktop_toolbar_btn"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
+                    android:minWidth="56dp"
                     android:orientation="vertical"
-                    android:padding="2dp">
+                    android:paddingStart="6dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="6dp"
+                    android:paddingBottom="2dp">
 
                     <ImageView
                         android:layout_width="18dp"
@@ -155,15 +172,19 @@
                 <!-- 5. Tools -->
                 <LinearLayout
                     android:id="@+id/btn_menu_tools"
-                    android:layout_width="54dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="44dp"
                     android:layout_marginEnd="4dp"
                     android:background="@drawable/bg_desktop_toolbar_btn"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
+                    android:minWidth="56dp"
                     android:orientation="vertical"
-                    android:padding="2dp">
+                    android:paddingStart="6dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="6dp"
+                    android:paddingBottom="2dp">
 
                     <ImageView
                         android:layout_width="18dp"
@@ -265,9 +286,9 @@
                 android:gravity="center"
                 android:paddingStart="8dp"
                 android:paddingEnd="8dp"
-                android:text="Route: Default ▾"
                 android:textColor="?attr/throneTextPrimary"
-                android:textSize="11.5sp" />
+                android:textSize="11.5sp"
+                tools:text="Route: Default ▾" />
 
             <CheckBox
                 android:id="@+id/cb_warp_mode"
@@ -320,13 +341,16 @@
             android:layout_height="26dp"
             android:background="@drawable/bg_desktop_toolbar_btn"
             android:clickable="true"
+            android:drawablePadding="4dp"
             android:focusable="true"
             android:gravity="center"
-            android:paddingStart="10dp"
+            android:paddingStart="8dp"
             android:paddingEnd="10dp"
-            android:text="← Servers"
+            android:text="@string/desktop_back_to_servers"
             android:textColor="?attr/throneTextPrimary"
-            android:textSize="11.5sp" />
+            android:textSize="11.5sp"
+            app:drawableStartCompat="@drawable/ic_desktop_back_14"
+            app:drawableTint="?attr/throneTextPrimary" />
 
         <TextView
             android:id="@+id/subscreen_title"

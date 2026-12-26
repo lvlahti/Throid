@@ -349,6 +349,9 @@ class ConfigurationFragment : ToolbarFragment(R.layout.layout_group_list),
         val btnColumns = root.findViewById<View>(R.id.btn_table_columns)
         val btnGroups = root.findViewById<View>(R.id.btn_table_groups)
         val btnFilterClear = root.findViewById<View>(R.id.btn_filter_clear)
+        val desktopMode = !select && activity is MainActivity
+        btnColumns?.isVisible = desktopMode
+        btnGroups?.isVisible = desktopMode
 
         btnFilter?.setOnClickListener {
             val next = filterBar?.isVisible != true
@@ -590,7 +593,7 @@ class ConfigurationFragment : ToolbarFragment(R.layout.layout_group_list),
         val toolbar = toolbar ?: return
         toolbar.setNavigationIcon(icon)
         toolbar.setNavigationContentDescription(description)
-        if (Theme.isWhiteTheme()) {
+        if (Theme.hasLightToolbar(requireContext())) {
             toolbar.navigationIcon?.setTint(ContextCompat.getColor(requireContext(), R.color.black))
         }
     }
@@ -706,11 +709,15 @@ class ConfigurationFragment : ToolbarFragment(R.layout.layout_group_list),
     /** refresh_group_list_button (mainwindow_groups.cpp:416-420): the list button shows while the tabs do not fit. */
     private fun updateGroupListButton() {
         if (view == null) return
+        if (!select && activity is MainActivity) {
+            if (groupListButton.isVisible) groupListButton.isVisible = false
+            return
+        }
         // the tabs' own widths: TabLayout stretches a narrower strip to its width
         val strip = tabLayout.getChildAt(0) as? ViewGroup ?: return
         var tabs = strip.paddingStart + strip.paddingEnd
         for (i in 0 until strip.childCount) tabs += strip.getChildAt(i).width
-        val room = tabBar.width - tabBar.paddingStart - tabBar.paddingEnd
+        val room = tabLayout.width - tabLayout.paddingStart - tabLayout.paddingEnd
         val overflow = tabBar.isVisible && room > 0 && tabs > room
         if (groupListButton.isVisible != overflow) groupListButton.isVisible = overflow
     }

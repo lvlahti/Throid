@@ -3546,4 +3546,8 @@
     <string name="lan_network_hotspot">热点</string>
     <string name="lan_network_usb">USB</string>
     <string name="lan_network_bluetooth">蓝牙</string>
+    <string name="desktop_log_filter_hint">筛选日志…</string>
+    <string name="desktop_log_clear">清空</string>
+    <string name="desktop_full_view">完整视图</string>
+    <string name="desktop_ping">延迟测试</string>
 </resources>

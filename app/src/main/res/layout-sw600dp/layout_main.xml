@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/desktop_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -41,7 +42,10 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
                 android:maxLines="1"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
                 android:text="@string/desktop_menu_program"
                 android:textColor="?attr/throneTextPrimary"
                 android:textSize="11sp" />
@@ -68,7 +72,10 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
                 android:maxLines="1"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
                 android:text="@string/desktop_menu_settings"
                 android:textColor="?attr/throneTextPrimary"
                 android:textSize="11sp" />
@@ -95,7 +102,10 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
                 android:maxLines="1"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
                 android:text="@string/desktop_menu_groups"
                 android:textColor="?attr/throneTextPrimary"
                 android:textSize="11sp" />
@@ -122,7 +132,10 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
                 android:maxLines="1"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
                 android:text="@string/desktop_menu_routing"
                 android:textColor="?attr/throneTextPrimary"
                 android:textSize="11sp" />
@@ -149,7 +162,10 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
                 android:maxLines="1"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
                 android:text="@string/desktop_menu_tools"
                 android:textColor="?attr/throneTextPrimary"
                 android:textSize="11sp" />
@@ -228,9 +244,9 @@
                     android:gravity="center"
                     android:paddingStart="10dp"
                     android:paddingEnd="10dp"
-                    android:text="Route: Default ▾"
                     android:textColor="?attr/throneTextPrimary"
-                    android:textSize="12sp" />
+                    android:textSize="12sp"
+                    tools:text="Route: Default ▾" />
 
                 <CheckBox
                     android:id="@+id/cb_warp_mode"
@@ -280,13 +296,16 @@
             android:layout_height="26dp"
             android:background="@drawable/bg_desktop_toolbar_btn"
             android:clickable="true"
+            android:drawablePadding="4dp"
             android:focusable="true"
             android:gravity="center"
-            android:paddingStart="10dp"
+            android:paddingStart="8dp"
             android:paddingEnd="10dp"
-            android:text="← Servers"
+            android:text="@string/desktop_back_to_servers"
             android:textColor="?attr/throneTextPrimary"
-            android:textSize="12sp" />
+            android:textSize="12sp"
+            app:drawableStartCompat="@drawable/ic_desktop_back_14"
+            app:drawableTint="?attr/throneTextPrimary" />
 
         <TextView
             android:id="@+id/subscreen_title"

@@ -203,3 +203,16 @@ This document records every upstream bug, security vulnerability, and reliabilit
   - Replaced obsolete `ToolsFragment` / `nav_tools` with `BackupHostFragment` / `nav_backup` and updated `ProfileImports.showNewProfilePicker()` to read dynamically from `Protocols.ALL`.
   - Fixed stale upstream unit tests (`TestSettingsContractTest`, `ThrBackupTest`, `OfficialRoutePresetsTest`) and updated `androidTest` suites for `ICoreService.aidl` / `ProxyDao` API changes.
   - Fixed Android Lint errors caught during build: `RootTunService` `NetworkCapabilities.ownerUid` guarded on API 30 (`Build.VERSION_CODES.R`, fixing Android 10 crash), `BaseService.listenForActions()` migrated to `ContextCompat.registerReceiver(..., RECEIVER_EXPORTED)`, and `ServiceNotification.update()` explicit `SecurityException` handling.
+
+---
+
+## 20. UI & Visual Polish Audit Fixes — v1.2.0
+
+- **Fixed-polarity Throne desktop themes:** Added `Theme.SagerNet.ThroneDarkBase` / `Theme.SagerNet.ThroneLightBase` (and dialog bases), `Widget.SagerNet.Button.ThroneQDark` / `ThroneBlackSoft`, and `?attr/thronePopupTheme`. Set explicit dark/light surface, text, control, and accent tokens on all 5 Throne theme pairs and removed dark `values-night/colors.xml` card overrides for `ThroneFlatGray`, `ThroneLightBlue`, and `ThroneSoftPink`.
+- **System bar & toolbar contrast:** Guarded `Theme.applyAmoledOverlay()` from fixed-light Throne themes, added `Theme.isDarkTheme()` / `Theme.hasLightToolbar()`, made `ThemedActivity` resolve status/navigation bar contrast from overridable attributes (`?attr/throneToolbarBg` / `?attr/throneStatusBarBg` in `MainActivity`), switched `JsonEditorActivity` to `Theme.isDarkTheme()`, and updated `layout_route.xml` / `layout_group.xml` fast-scroll colors and `layout_runtime_stats.xml` button style.
+- **No duplicate headers:** Added `ToolbarFragment.usesDesktopSubscreenBar`; `Settings`, `About`, `Backup`, and `Runtime Stats` hide their fragment app bar in `MainActivity` and show only the compact `desktop_subscreen_bar`, while action-toolbar screens show only their single app bar.
+- **Group switcher & overflow math:** Hid `groupListButton` in desktop mode (avoiding duplicate button beside `btn_table_groups`), hid desktop-only table controls in picker mode, and fixed tab overflow width calculation to use `tabLayout.width`.
+- **Cutout & bottom insets:** Applied `displayCutout()` horizontal insets across `MainActivity` desktop chrome and added optional `bottom` parameter to `applyListInsets()` so `MainActivity`-hosted fragments skip redundant nav-bar bottom padding above `desktop_status_bar`.
+- **Color picker dialog:** Wrapped swatch grid in `ScrollView`, replaced white-only outline with contrast-aware outlining on dark/light surfaces, and highlighted the active theme swatch.
+- **Localization, RTL, & charts:** Replaced hardcoded `← Servers`, `Route: Default ▾`, Settings sub-tabs, monitoring panel labels, and row drawer `Ping` with localized resources (en/fa/ru/zh-rCN) and RTL-mirrored `ic_desktop_back_14`; updated portrait menu button sizing, landscape/tablet ellipsis, status bar `/s` units, Live Graphs Tools menu entry, and dynamic chart legend placement.
+- **Regression tests:** Added `ThemePolarityTest` (JVM).

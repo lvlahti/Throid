@@ -110,9 +110,9 @@ fun View.applyInsetMargin(
 }
 
 /** Scrolling content: bottom and side insets, the content scrolls on under the navigation bar. */
-fun View.applyListInsets(ime: Boolean = false, horizontal: Boolean = true) {
+fun View.applyListInsets(ime: Boolean = false, horizontal: Boolean = true, bottom: Boolean = true) {
     (this as? ViewGroup)?.clipToPadding = false
-    applyInsetPadding(bottom = true, horizontal = horizontal, ime = ime)
+    applyInsetPadding(bottom = bottom, horizontal = horizontal, ime = ime)
 }
 
 /** Changes the padding under the insets (e.g. room for a bar over the list); the insets stay on top of it. */

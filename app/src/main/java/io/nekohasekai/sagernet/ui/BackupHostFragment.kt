@@ -8,6 +8,8 @@ import io.nekohasekai.sagernet.database.backup.BackupEntry
 /** The drawer's Backup & restore page. */
 class BackupHostFragment : ToolbarFragment(R.layout.layout_backup_host) {
 
+    override val usesDesktopSubscreenBar: Boolean = true
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         toolbar?.setTitle(R.string.settings_backup)

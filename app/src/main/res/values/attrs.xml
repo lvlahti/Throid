@@ -28,6 +28,7 @@
     <attr name="throneStatusBarBg" format="color" />
     <attr name="throneTextPrimary" format="color" />
     <attr name="throneTextMuted" format="color" />
+    <attr name="thronePopupTheme" format="reference" />
 
     <!-- JSON editor preference -->
     <declare-styleable name="EditConfigPreference">

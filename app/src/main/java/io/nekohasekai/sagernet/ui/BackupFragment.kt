@@ -94,7 +94,7 @@ class BackupFragment : Fragment(R.layout.layout_backup) {
         super.onViewCreated(view, savedInstanceState)
         val binding = LayoutBackupBinding.bind(view)
         this.binding = binding
-        view.applyListInsets()
+        view.applyListInsets(bottom = activity !is MainActivity)
 
         binding.backupCreate.setOnClickListener {
             if (selection() != null) startFilesForResult(saveBackup, fileName())

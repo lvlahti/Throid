@@ -185,7 +185,7 @@ class JsonEditorActivity : EditorActivity() {
         val accent = JsonColors.accent(this)
         val onAccent = if (MaterialColors.isColorLight(accent)) 0xff000000.toInt() else 0xffffffff.toInt()
         val secondary = MaterialColors.getColor(this, android.R.attr.textColorSecondary, 0xff808080.toInt())
-        editor.colorScheme = JsonColors.scheme(this, Theme.usingNightMode())
+        editor.colorScheme = JsonColors.scheme(this, Theme.isDarkTheme())
         editor.typefaceText = Typeface.MONOSPACE
         editor.typefaceLineNumber = Typeface.MONOSPACE
         editor.setTextSize(14f)

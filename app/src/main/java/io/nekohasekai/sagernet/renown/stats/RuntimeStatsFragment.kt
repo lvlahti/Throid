@@ -37,6 +37,8 @@ import java.util.Locale
  */
 class RuntimeStatsFragment : ToolbarFragment(R.layout.layout_runtime_stats) {
 
+    override val usesDesktopSubscreenBar: Boolean = true
+
     private lateinit var runningDetails: TextView
     private lateinit var networkDetails: TextView
     private lateinit var processDetails: TextView
@@ -63,7 +65,7 @@ class RuntimeStatsFragment : ToolbarFragment(R.layout.layout_runtime_stats) {
         super.onViewCreated(view, savedInstanceState)
 
         toolbar?.setTitle(R.string.menu_runtime_stats)
-        view.findViewById<NestedScrollView>(R.id.runtime_scroll).applyListInsets()
+        view.findViewById<NestedScrollView>(R.id.runtime_scroll).applyListInsets(bottom = activity !is MainActivity)
         runningDetails = view.findViewById(R.id.rt_running_details)
         networkDetails = view.findViewById(R.id.rt_network_details)
         processDetails = view.findViewById(R.id.rt_process_details)

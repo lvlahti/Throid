@@ -76,14 +76,24 @@ class LiveSpeedChartView @JvmOverloads constructor(
         labelPaint.color = mutedColor
         labelPaint.textSize = 10f * density
         val peakText = "${Formatter.formatShortFileSize(context, maxVal)}/s"
+        val peakRight = padLeft + 2f * density + labelPaint.measureText(peakText)
         canvas.drawText(peakText, padLeft + 2f * density, padTop - 4f * density, labelPaint)
 
-        // Legend top-right
+        // Legend top-right (measured dynamically to avoid colliding with peak label)
         val legendY = padTop - 4f * density
-        labelPaint.color = proxyColor
-        canvas.drawText("■ Proxy", padLeft + w - 108f * density, legendY, labelPaint)
-        labelPaint.color = directColor
-        canvas.drawText("■ Direct", padLeft + w - 52f * density, legendY, labelPaint)
+        val gap = 10f * density
+        val directText = "■ Direct"
+        val proxyText = "■ Proxy"
+        val directW = labelPaint.measureText(directText)
+        val proxyW = labelPaint.measureText(proxyText)
+        val directX = padLeft + w - directW
+        val proxyX = directX - gap - proxyW
+        if (proxyX > peakRight + gap) {
+            labelPaint.color = proxyColor
+            canvas.drawText(proxyText, proxyX, legendY, labelPaint)
+            labelPaint.color = directColor
+            canvas.drawText(directText, directX, legendY, labelPaint)
+        }
 
         if (samples.size < 2) {
             labelPaint.color = mutedColor

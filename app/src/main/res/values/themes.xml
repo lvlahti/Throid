@@ -67,6 +67,7 @@
         <item name="throneStatusBarBg">@color/throne_default_statusbar_bg</item>
         <item name="throneTextPrimary">@color/throne_default_text_primary</item>
         <item name="throneTextMuted">@color/throne_default_text_muted</item>
+        <item name="thronePopupTheme">@style/ThemeOverlay.AppCompat.DayNight</item>
 
     </style>
 
@@ -97,6 +98,7 @@
         <item name="throneStatusBarBg">@color/throne_default_statusbar_bg</item>
         <item name="throneTextPrimary">@color/throne_default_text_primary</item>
         <item name="throneTextMuted">@color/throne_default_text_muted</item>
+        <item name="thronePopupTheme">@style/ThemeOverlay.AppCompat.DayNight</item>
         <item name="actionBarTheme">@style/ThemeOverlay.AppCompat.Dark.ActionBar</item>
         <item name="tabTextColor">#99FFFFFF</item>
         <item name="tabSelectedTextColor">@color/white</item>
@@ -736,18 +738,240 @@
 
     <style name="Theme.SagerNet.Dialog.Monet" parent="Theme.SagerNet.Dialog" />
 
+    <!-- Fixed-polarity base styles for Throne Desktop themes so Material surfaces/controls never flip with OS night mode -->
+    <style name="Theme.SagerNet.ThroneDarkBase" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="actionBarStyle">@style/Widget.MaterialComponents.ActionBar.Solid</item>
+        <item name="actionModeCloseDrawable">@drawable/ic_navigation_close</item>
+        <item name="colorButtonNormal">?colorAccent</item>
+        <item name="cardElevatedSurfaceColor">@color/throne_qdark_card</item>
+        <item name="accentOrTextSecondary">?colorAccent</item>
+        <item name="primaryOrTextSecondary">?android:textColorSecondary</item>
+        <item name="primaryOrTextPrimary">?android:textColorPrimary</item>
+        <item name="selectedColorPrimary">?colorAccent</item>
+        <item name="actionBarTheme">@style/ThemeOverlay.AppCompat.Dark.ActionBar</item>
+        <item name="tabTextColor">#99FFFFFF</item>
+        <item name="tabSelectedTextColor">@color/white</item>
+        <item name="tabIndicatorColor">@color/white</item>
+        <item name="tabRippleColor">@color/white</item>
+        <item name="whiteOrTextPrimary">@color/white</item>
+        <item name="windowActionModeOverlay">true</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="chipStyle">@style/Widget.MaterialComponents.Chip.Choice.SagerNet</item>
+        <item name="selectionChipStyle">@style/Widget.SagerNet.Chip.Choice</item>
+        <item name="itemShapeAppearance">@style/ShapeAppearance.MaterialComponents.MediumComponent</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.SagerNet.AlertDialog</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.MaterialComponents.MaterialAlertDialog.SagerNet</item>
+        <item name="materialCardViewStyle">@style/Widget.SagerNet.CardView</item>
+        <item name="textInputStyle">@style/Widget.SagerNet.TextInputLayout</item>
+        <item name="popupMenuStyle">@style/Widget.SagerNet.PopupMenu</item>
+        <item name="actionOverflowMenuStyle">@style/Widget.SagerNet.PopupMenu.Overflow</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.SagerNet.BottomSheetDialog</item>
+        <item name="materialButtonStyle">@style/Widget.SagerNet.Button</item>
+        <item name="materialButtonOutlinedStyle">@style/Widget.SagerNet.Button.Toggle</item>
+        <item name="borderlessButtonStyle">@style/Widget.SagerNet.Button.TextButton</item>
+        <item name="textAppearanceButton">@style/TextAppearance.SagerNet.Button</item>
+        <item name="tabStyle">@style/Widget.SagerNet.TabLayout</item>
+        <item name="dialogButtonColor">?attr/primaryOrTextPrimary</item>
+        <item name="preferenceTheme">@style/PreferenceThemeOverlay.SagerNet</item>
+        <item name="throneSurface">@color/throne_qdark_bg</item>
+        <item name="throneSurfaceAlt">@color/throne_qdark_alt</item>
+        <item name="throneToolbarBg">@color/throne_qdark_toolbar</item>
+        <item name="throneBorder">@color/throne_qdark_border</item>
+        <item name="throneButtonBg">@color/throne_qdark_button</item>
+        <item name="throneRunningRow">@color/throne_qdark_running_row</item>
+        <item name="throneRunningMark">@color/throne_qdark_running_mark</item>
+        <item name="thronePinnedRow">@color/throne_default_pinned_row</item>
+        <item name="throneStatusBarBg">@color/throne_qdark_dark</item>
+        <item name="throneTextPrimary">@color/throne_qdark_text</item>
+        <item name="throneTextMuted">@color/throne_qdark_muted</item>
+        <item name="thronePopupTheme">@style/ThemeOverlay.AppCompat.Dark</item>
+    </style>
+
+    <style name="Theme.SagerNet.Dialog.ThroneDarkBase" parent="Theme.MaterialComponents.Dialog.Alert">
+        <item name="actionBarStyle">@style/Widget.MaterialComponents.ActionBar.Solid</item>
+        <item name="actionModeCloseDrawable">@drawable/ic_navigation_close</item>
+        <item name="colorButtonNormal">?colorAccent</item>
+        <item name="cardElevatedSurfaceColor">@color/throne_qdark_card</item>
+        <item name="accentOrTextSecondary">?colorAccent</item>
+        <item name="primaryOrTextSecondary">?android:textColorSecondary</item>
+        <item name="primaryOrTextPrimary">?android:textColorPrimary</item>
+        <item name="selectedColorPrimary">?colorAccent</item>
+        <item name="actionBarTheme">@style/ThemeOverlay.AppCompat.Dark.ActionBar</item>
+        <item name="tabTextColor">#99FFFFFF</item>
+        <item name="tabSelectedTextColor">@color/white</item>
+        <item name="tabIndicatorColor">@color/white</item>
+        <item name="tabRippleColor">@color/white</item>
+        <item name="whiteOrTextPrimary">@color/white</item>
+        <item name="windowActionModeOverlay">true</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="chipStyle">@style/Widget.MaterialComponents.Chip.Choice.SagerNet</item>
+        <item name="selectionChipStyle">@style/Widget.SagerNet.Chip.Choice</item>
+        <item name="itemShapeAppearance">@style/ShapeAppearance.MaterialComponents.MediumComponent</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.SagerNet.AlertDialog</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.MaterialComponents.MaterialAlertDialog.SagerNet</item>
+        <item name="materialCardViewStyle">@style/Widget.SagerNet.CardView</item>
+        <item name="textInputStyle">@style/Widget.SagerNet.TextInputLayout</item>
+        <item name="popupMenuStyle">@style/Widget.SagerNet.PopupMenu</item>
+        <item name="actionOverflowMenuStyle">@style/Widget.SagerNet.PopupMenu.Overflow</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.SagerNet.BottomSheetDialog</item>
+        <item name="materialButtonStyle">@style/Widget.SagerNet.Button</item>
+        <item name="materialButtonOutlinedStyle">@style/Widget.SagerNet.Button.Toggle</item>
+        <item name="borderlessButtonStyle">@style/Widget.SagerNet.Button.TextButton</item>
+        <item name="textAppearanceButton">@style/TextAppearance.SagerNet.Button</item>
+        <item name="tabStyle">@style/Widget.SagerNet.TabLayout</item>
+        <item name="dialogButtonColor">?attr/primaryOrTextPrimary</item>
+        <item name="preferenceTheme">@style/PreferenceThemeOverlay.SagerNet</item>
+        <item name="android:dialogCornerRadius" tools:targetApi="p">@dimen/dialog_corner_radius</item>
+        <item name="windowFixedHeightMajor" type="dimen">95%</item>
+        <item name="throneSurface">@color/throne_qdark_bg</item>
+        <item name="throneSurfaceAlt">@color/throne_qdark_alt</item>
+        <item name="throneToolbarBg">@color/throne_qdark_toolbar</item>
+        <item name="throneBorder">@color/throne_qdark_border</item>
+        <item name="throneButtonBg">@color/throne_qdark_button</item>
+        <item name="throneRunningRow">@color/throne_qdark_running_row</item>
+        <item name="throneRunningMark">@color/throne_qdark_running_mark</item>
+        <item name="thronePinnedRow">@color/throne_default_pinned_row</item>
+        <item name="throneStatusBarBg">@color/throne_qdark_dark</item>
+        <item name="throneTextPrimary">@color/throne_qdark_text</item>
+        <item name="throneTextMuted">@color/throne_qdark_muted</item>
+        <item name="thronePopupTheme">@style/ThemeOverlay.AppCompat.Dark</item>
+    </style>
+
+    <style name="Theme.SagerNet.ThroneLightBase" parent="Theme.MaterialComponents.Light.NoActionBar">
+        <item name="actionBarStyle">@style/Widget.MaterialComponents.ActionBar.Solid</item>
+        <item name="actionModeCloseDrawable">@drawable/ic_navigation_close</item>
+        <item name="colorButtonNormal">?colorAccent</item>
+        <item name="cardElevatedSurfaceColor">@color/throne_flatgray_card</item>
+        <item name="accentOrTextSecondary">?colorAccent</item>
+        <item name="primaryOrTextSecondary">?colorPrimary</item>
+        <item name="primaryOrTextPrimary">?colorPrimary</item>
+        <item name="selectedColorPrimary">?colorPrimary</item>
+        <item name="actionBarTheme">@style/ThemeOverlay.AppCompat.Dark.ActionBar</item>
+        <item name="tabTextColor">#99FFFFFF</item>
+        <item name="tabSelectedTextColor">@color/white</item>
+        <item name="tabIndicatorColor">@color/white</item>
+        <item name="tabRippleColor">@color/white</item>
+        <item name="whiteOrTextPrimary">@color/white</item>
+        <item name="windowActionModeOverlay">true</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="chipStyle">@style/Widget.MaterialComponents.Chip.Choice.SagerNet</item>
+        <item name="selectionChipStyle">@style/Widget.MaterialComponents.Chip.Choice</item>
+        <item name="itemShapeAppearance">@style/ShapeAppearance.MaterialComponents.MediumComponent</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.SagerNet.AlertDialog</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.MaterialComponents.MaterialAlertDialog.SagerNet</item>
+        <item name="materialCardViewStyle">@style/Widget.SagerNet.CardView</item>
+        <item name="textInputStyle">@style/Widget.SagerNet.TextInputLayout</item>
+        <item name="popupMenuStyle">@style/Widget.SagerNet.PopupMenu</item>
+        <item name="actionOverflowMenuStyle">@style/Widget.SagerNet.PopupMenu.Overflow</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.SagerNet.BottomSheetDialog</item>
+        <item name="materialButtonStyle">@style/Widget.SagerNet.Button</item>
+        <item name="textAppearanceButton">@style/TextAppearance.SagerNet.Button</item>
+        <item name="tabStyle">@style/Widget.SagerNet.TabLayout</item>
+        <item name="dialogButtonColor">?attr/primaryOrTextPrimary</item>
+        <item name="preferenceTheme">@style/PreferenceThemeOverlay.SagerNet</item>
+        <item name="throneSurface">@color/white</item>
+        <item name="throneSurfaceAlt">@color/throne_flatgray_alt</item>
+        <item name="throneToolbarBg">@color/throne_flatgray_button</item>
+        <item name="throneBorder">@color/throne_flatgray_border</item>
+        <item name="throneButtonBg">@color/throne_flatgray_button</item>
+        <item name="throneRunningRow">@color/throne_flatgray_running_row</item>
+        <item name="throneRunningMark">@color/throne_flatgray_primary</item>
+        <item name="thronePinnedRow">@color/throne_default_pinned_row</item>
+        <item name="throneStatusBarBg">@color/throne_flatgray_button</item>
+        <item name="throneTextPrimary">@color/throne_flatgray_text</item>
+        <item name="throneTextMuted">@color/throne_flatgray_muted</item>
+        <item name="thronePopupTheme">@style/ThemeOverlay.AppCompat.Light</item>
+    </style>
+
+    <style name="Theme.SagerNet.Dialog.ThroneLightBase" parent="Theme.MaterialComponents.Light.Dialog.Alert">
+        <item name="actionBarStyle">@style/Widget.MaterialComponents.ActionBar.Solid</item>
+        <item name="actionModeCloseDrawable">@drawable/ic_navigation_close</item>
+        <item name="colorButtonNormal">?colorAccent</item>
+        <item name="cardElevatedSurfaceColor">@color/throne_flatgray_card</item>
+        <item name="accentOrTextSecondary">?colorAccent</item>
+        <item name="primaryOrTextSecondary">?colorPrimary</item>
+        <item name="primaryOrTextPrimary">?colorPrimary</item>
+        <item name="selectedColorPrimary">?colorPrimary</item>
+        <item name="actionBarTheme">@style/ThemeOverlay.AppCompat.Dark.ActionBar</item>
+        <item name="tabTextColor">#99FFFFFF</item>
+        <item name="tabSelectedTextColor">@color/white</item>
+        <item name="tabIndicatorColor">@color/white</item>
+        <item name="tabRippleColor">@color/white</item>
+        <item name="whiteOrTextPrimary">@color/white</item>
+        <item name="windowActionModeOverlay">true</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="chipStyle">@style/Widget.MaterialComponents.Chip.Choice.SagerNet</item>
+        <item name="selectionChipStyle">@style/Widget.MaterialComponents.Chip.Choice</item>
+        <item name="itemShapeAppearance">@style/ShapeAppearance.MaterialComponents.MediumComponent</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.SagerNet.AlertDialog</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.MaterialComponents.MaterialAlertDialog.SagerNet</item>
+        <item name="materialCardViewStyle">@style/Widget.SagerNet.CardView</item>
+        <item name="textInputStyle">@style/Widget.SagerNet.TextInputLayout</item>
+        <item name="popupMenuStyle">@style/Widget.SagerNet.PopupMenu</item>
+        <item name="actionOverflowMenuStyle">@style/Widget.SagerNet.PopupMenu.Overflow</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.SagerNet.BottomSheetDialog</item>
+        <item name="materialButtonStyle">@style/Widget.SagerNet.Button</item>
+        <item name="textAppearanceButton">@style/TextAppearance.SagerNet.Button</item>
+        <item name="tabStyle">@style/Widget.SagerNet.TabLayout</item>
+        <item name="dialogButtonColor">?attr/primaryOrTextPrimary</item>
+        <item name="preferenceTheme">@style/PreferenceThemeOverlay.SagerNet</item>
+        <item name="android:dialogCornerRadius" tools:targetApi="p">@dimen/dialog_corner_radius</item>
+        <item name="windowFixedHeightMajor" type="dimen">95%</item>
+        <item name="throneSurface">@color/white</item>
+        <item name="throneSurfaceAlt">@color/throne_flatgray_alt</item>
+        <item name="throneToolbarBg">@color/throne_flatgray_button</item>
+        <item name="throneBorder">@color/throne_flatgray_border</item>
+        <item name="throneButtonBg">@color/throne_flatgray_button</item>
+        <item name="throneRunningRow">@color/throne_flatgray_running_row</item>
+        <item name="throneRunningMark">@color/throne_flatgray_primary</item>
+        <item name="thronePinnedRow">@color/throne_default_pinned_row</item>
+        <item name="throneStatusBarBg">@color/throne_flatgray_button</item>
+        <item name="throneTextPrimary">@color/throne_flatgray_text</item>
+        <item name="throneTextMuted">@color/throne_flatgray_muted</item>
+        <item name="thronePopupTheme">@style/ThemeOverlay.AppCompat.Light</item>
+    </style>
+
+    <style name="Widget.SagerNet.Button.ThroneQDark" parent="Widget.SagerNet.Button">
+        <item name="backgroundTint">@color/throne_qdark_accent</item>
+        <item name="android:textColor">@color/white</item>
+    </style>
+
+    <style name="Widget.SagerNet.Button.ThroneBlackSoft" parent="Widget.SagerNet.Button">
+        <item name="backgroundTint">@color/throne_blacksoft_running_row</item>
+        <item name="android:textColor">@color/white</item>
+    </style>
+
     <!-- Authentic Throne Desktop Themes (ThemeManager.cpp exact palettes) -->
-    <style name="Theme.SagerNet.ThroneQDark">
+    <style name="Theme.SagerNet.ThroneQDark" parent="Theme.SagerNet.ThroneDarkBase">
         <item name="colorPrimary">@color/throne_qdark_primary</item>
         <item name="colorPrimaryDark">@color/throne_qdark_dark</item>
         <item name="colorAccent">@color/throne_qdark_running_mark</item>
+        <item name="colorSecondary">@color/throne_qdark_running_mark</item>
         <item name="colorSurface">@color/throne_qdark_bg</item>
         <item name="android:colorBackground">@color/throne_qdark_bg</item>
         <item name="android:windowBackground">@color/throne_qdark_bg</item>
+        <item name="colorOnPrimary">@color/throne_qdark_text</item>
+        <item name="colorOnSurface">@color/throne_qdark_text</item>
+        <item name="colorOnBackground">@color/throne_qdark_text</item>
         <item name="android:textColorPrimary">@color/throne_qdark_text</item>
         <item name="android:textColorSecondary">@color/throne_qdark_muted</item>
+        <item name="colorControlNormal">@color/throne_qdark_muted</item>
+        <item name="colorControlActivated">@color/throne_qdark_running_mark</item>
         <item name="cardElevatedSurfaceColor">@color/throne_qdark_card</item>
+        <item name="primaryOrTextPrimary">@color/throne_qdark_running_mark</item>
+        <item name="primaryOrTextSecondary">@color/throne_qdark_muted</item>
+        <item name="accentOrTextSecondary">@color/throne_qdark_running_mark</item>
+        <item name="selectedColorPrimary">@color/throne_qdark_running_mark</item>
+        <item name="itemShapeFillColor">@color/throne_qdark_accent</item>
         <item name="dialogButtonColor">@color/throne_qdark_running_mark</item>
+        <item name="selectionChipStyle">@style/Widget.SagerNet.Chip.Choice</item>
+        <item name="materialButtonOutlinedStyle">@style/Widget.SagerNet.Button.Toggle</item>
+        <item name="borderlessButtonStyle">@style/Widget.SagerNet.Button.TextButton</item>
+        <item name="materialButtonStyle">@style/Widget.SagerNet.Button.ThroneQDark</item>
         <item name="throneSurface">@color/throne_qdark_bg</item>
         <item name="throneSurfaceAlt">@color/throne_qdark_alt</item>
         <item name="throneToolbarBg">@color/throne_qdark_toolbar</item>
@@ -760,30 +984,69 @@
         <item name="throneTextMuted">@color/throne_qdark_muted</item>
     </style>
 
-    <style name="Theme.SagerNet.Dialog.ThroneQDark">
+    <style name="Theme.SagerNet.Dialog.ThroneQDark" parent="Theme.SagerNet.Dialog.ThroneDarkBase">
         <item name="colorPrimary">@color/throne_qdark_primary</item>
         <item name="colorPrimaryDark">@color/throne_qdark_dark</item>
         <item name="colorAccent">@color/throne_qdark_running_mark</item>
+        <item name="colorSecondary">@color/throne_qdark_running_mark</item>
+        <item name="colorSurface">@color/throne_qdark_bg</item>
+        <item name="android:colorBackground">@color/throne_qdark_bg</item>
+        <item name="colorOnPrimary">@color/throne_qdark_text</item>
+        <item name="colorOnSurface">@color/throne_qdark_text</item>
+        <item name="colorOnBackground">@color/throne_qdark_text</item>
+        <item name="android:textColorPrimary">@color/throne_qdark_text</item>
+        <item name="android:textColorSecondary">@color/throne_qdark_muted</item>
+        <item name="colorControlNormal">@color/throne_qdark_muted</item>
+        <item name="colorControlActivated">@color/throne_qdark_running_mark</item>
         <item name="cardElevatedSurfaceColor">@color/throne_qdark_card</item>
+        <item name="primaryOrTextPrimary">@color/throne_qdark_running_mark</item>
+        <item name="primaryOrTextSecondary">@color/throne_qdark_muted</item>
+        <item name="accentOrTextSecondary">@color/throne_qdark_running_mark</item>
+        <item name="selectedColorPrimary">@color/throne_qdark_running_mark</item>
+        <item name="itemShapeFillColor">@color/throne_qdark_accent</item>
         <item name="dialogButtonColor">@color/throne_qdark_running_mark</item>
+        <item name="selectionChipStyle">@style/Widget.SagerNet.Chip.Choice</item>
+        <item name="materialButtonOutlinedStyle">@style/Widget.SagerNet.Button.Toggle</item>
+        <item name="borderlessButtonStyle">@style/Widget.SagerNet.Button.TextButton</item>
+        <item name="materialButtonStyle">@style/Widget.SagerNet.Button.ThroneQDark</item>
         <item name="throneSurface">@color/throne_qdark_bg</item>
         <item name="throneSurfaceAlt">@color/throne_qdark_alt</item>
+        <item name="throneToolbarBg">@color/throne_qdark_toolbar</item>
         <item name="throneBorder">@color/throne_qdark_border</item>
+        <item name="throneButtonBg">@color/throne_qdark_button</item>
+        <item name="throneRunningRow">@color/throne_qdark_running_row</item>
+        <item name="throneRunningMark">@color/throne_qdark_running_mark</item>
+        <item name="throneStatusBarBg">@color/throne_qdark_dark</item>
         <item name="throneTextPrimary">@color/throne_qdark_text</item>
         <item name="throneTextMuted">@color/throne_qdark_muted</item>
     </style>
 
-    <style name="Theme.SagerNet.ThroneBlackSoft">
+    <style name="Theme.SagerNet.ThroneBlackSoft" parent="Theme.SagerNet.ThroneDarkBase">
         <item name="colorPrimary">@color/throne_blacksoft_primary</item>
         <item name="colorPrimaryDark">@color/throne_blacksoft_dark</item>
         <item name="colorAccent">@color/throne_blacksoft_accent</item>
+        <item name="colorSecondary">@color/throne_blacksoft_accent</item>
         <item name="colorSurface">@color/throne_blacksoft_primary</item>
         <item name="android:colorBackground">@color/throne_blacksoft_primary</item>
         <item name="android:windowBackground">@color/throne_blacksoft_primary</item>
+        <item name="colorOnPrimary">@color/throne_blacksoft_text</item>
+        <item name="colorOnSurface">@color/throne_blacksoft_text</item>
+        <item name="colorOnBackground">@color/throne_blacksoft_text</item>
         <item name="android:textColorPrimary">@color/throne_blacksoft_text</item>
         <item name="android:textColorSecondary">@color/throne_blacksoft_muted</item>
+        <item name="colorControlNormal">@color/throne_blacksoft_muted</item>
+        <item name="colorControlActivated">@color/throne_blacksoft_accent</item>
         <item name="cardElevatedSurfaceColor">@color/throne_blacksoft_card</item>
+        <item name="primaryOrTextPrimary">@color/throne_blacksoft_accent</item>
+        <item name="primaryOrTextSecondary">@color/throne_blacksoft_muted</item>
+        <item name="accentOrTextSecondary">@color/throne_blacksoft_accent</item>
+        <item name="selectedColorPrimary">@color/throne_blacksoft_accent</item>
+        <item name="itemShapeFillColor">@color/throne_blacksoft_button</item>
         <item name="dialogButtonColor">@color/throne_blacksoft_accent</item>
+        <item name="selectionChipStyle">@style/Widget.SagerNet.Chip.Choice</item>
+        <item name="materialButtonOutlinedStyle">@style/Widget.SagerNet.Button.Toggle</item>
+        <item name="borderlessButtonStyle">@style/Widget.SagerNet.Button.TextButton</item>
+        <item name="materialButtonStyle">@style/Widget.SagerNet.Button.ThroneBlackSoft</item>
         <item name="throneSurface">@color/throne_blacksoft_primary</item>
         <item name="throneSurfaceAlt">@color/throne_blacksoft_alt</item>
         <item name="throneToolbarBg">@color/throne_blacksoft_toolbar</item>
@@ -796,23 +1059,55 @@
         <item name="throneTextMuted">@color/throne_blacksoft_muted</item>
     </style>
 
-    <style name="Theme.SagerNet.Dialog.ThroneBlackSoft">
+    <style name="Theme.SagerNet.Dialog.ThroneBlackSoft" parent="Theme.SagerNet.Dialog.ThroneDarkBase">
         <item name="colorPrimary">@color/throne_blacksoft_primary</item>
         <item name="colorPrimaryDark">@color/throne_blacksoft_dark</item>
         <item name="colorAccent">@color/throne_blacksoft_accent</item>
+        <item name="colorSecondary">@color/throne_blacksoft_accent</item>
+        <item name="colorSurface">@color/throne_blacksoft_primary</item>
+        <item name="android:colorBackground">@color/throne_blacksoft_primary</item>
+        <item name="colorOnPrimary">@color/throne_blacksoft_text</item>
+        <item name="colorOnSurface">@color/throne_blacksoft_text</item>
+        <item name="colorOnBackground">@color/throne_blacksoft_text</item>
+        <item name="android:textColorPrimary">@color/throne_blacksoft_text</item>
+        <item name="android:textColorSecondary">@color/throne_blacksoft_muted</item>
+        <item name="colorControlNormal">@color/throne_blacksoft_muted</item>
+        <item name="colorControlActivated">@color/throne_blacksoft_accent</item>
         <item name="cardElevatedSurfaceColor">@color/throne_blacksoft_card</item>
+        <item name="primaryOrTextPrimary">@color/throne_blacksoft_accent</item>
+        <item name="primaryOrTextSecondary">@color/throne_blacksoft_muted</item>
+        <item name="accentOrTextSecondary">@color/throne_blacksoft_accent</item>
+        <item name="selectedColorPrimary">@color/throne_blacksoft_accent</item>
+        <item name="itemShapeFillColor">@color/throne_blacksoft_button</item>
         <item name="dialogButtonColor">@color/throne_blacksoft_accent</item>
+        <item name="selectionChipStyle">@style/Widget.SagerNet.Chip.Choice</item>
+        <item name="materialButtonOutlinedStyle">@style/Widget.SagerNet.Button.Toggle</item>
+        <item name="borderlessButtonStyle">@style/Widget.SagerNet.Button.TextButton</item>
+        <item name="materialButtonStyle">@style/Widget.SagerNet.Button.ThroneBlackSoft</item>
         <item name="throneSurface">@color/throne_blacksoft_primary</item>
         <item name="throneSurfaceAlt">@color/throne_blacksoft_alt</item>
+        <item name="throneToolbarBg">@color/throne_blacksoft_toolbar</item>
         <item name="throneBorder">@color/throne_blacksoft_border</item>
+        <item name="throneButtonBg">@color/throne_blacksoft_button</item>
+        <item name="throneRunningRow">@color/throne_blacksoft_running_row</item>
+        <item name="throneRunningMark">@color/throne_blacksoft_running_mark</item>
+        <item name="throneStatusBarBg">@color/throne_blacksoft_dark</item>
         <item name="throneTextPrimary">@color/throne_blacksoft_text</item>
         <item name="throneTextMuted">@color/throne_blacksoft_muted</item>
     </style>
 
-    <style name="Theme.SagerNet.ThroneFlatGray">
+    <style name="Theme.SagerNet.ThroneFlatGray" parent="Theme.SagerNet.ThroneLightBase">
         <item name="colorPrimary">@color/throne_flatgray_primary</item>
         <item name="colorPrimaryDark">@color/throne_flatgray_dark</item>
         <item name="colorAccent">@color/throne_flatgray_accent</item>
+        <item name="colorSurface">@color/white</item>
+        <item name="android:colorBackground">@color/white</item>
+        <item name="android:windowBackground">@color/white</item>
+        <item name="colorOnSurface">@color/throne_flatgray_text</item>
+        <item name="colorOnBackground">@color/throne_flatgray_text</item>
+        <item name="android:textColorPrimary">@color/throne_flatgray_text</item>
+        <item name="android:textColorSecondary">@color/throne_flatgray_muted</item>
+        <item name="colorControlNormal">@color/throne_flatgray_muted</item>
         <item name="cardElevatedSurfaceColor">@color/throne_flatgray_card</item>
         <item name="throneSurface">@color/white</item>
         <item name="throneSurfaceAlt">@color/throne_flatgray_alt</item>
@@ -826,17 +1121,42 @@
         <item name="throneTextMuted">@color/throne_flatgray_muted</item>
     </style>
 
-    <style name="Theme.SagerNet.Dialog.ThroneFlatGray">
+    <style name="Theme.SagerNet.Dialog.ThroneFlatGray" parent="Theme.SagerNet.Dialog.ThroneLightBase">
         <item name="colorPrimary">@color/throne_flatgray_primary</item>
         <item name="colorPrimaryDark">@color/throne_flatgray_dark</item>
         <item name="colorAccent">@color/throne_flatgray_accent</item>
+        <item name="colorSurface">@color/white</item>
+        <item name="android:colorBackground">@color/white</item>
+        <item name="colorOnSurface">@color/throne_flatgray_text</item>
+        <item name="colorOnBackground">@color/throne_flatgray_text</item>
+        <item name="android:textColorPrimary">@color/throne_flatgray_text</item>
+        <item name="android:textColorSecondary">@color/throne_flatgray_muted</item>
+        <item name="colorControlNormal">@color/throne_flatgray_muted</item>
         <item name="cardElevatedSurfaceColor">@color/throne_flatgray_card</item>
+        <item name="throneSurface">@color/white</item>
+        <item name="throneSurfaceAlt">@color/throne_flatgray_alt</item>
+        <item name="throneToolbarBg">@color/throne_flatgray_button</item>
+        <item name="throneBorder">@color/throne_flatgray_border</item>
+        <item name="throneButtonBg">@color/throne_flatgray_button</item>
+        <item name="throneRunningRow">@color/throne_flatgray_running_row</item>
+        <item name="throneRunningMark">@color/throne_flatgray_primary</item>
+        <item name="throneStatusBarBg">@color/throne_flatgray_button</item>
+        <item name="throneTextPrimary">@color/throne_flatgray_text</item>
+        <item name="throneTextMuted">@color/throne_flatgray_muted</item>
     </style>
 
-    <style name="Theme.SagerNet.ThroneLightBlue">
+    <style name="Theme.SagerNet.ThroneLightBlue" parent="Theme.SagerNet.ThroneLightBase">
         <item name="colorPrimary">@color/throne_lightblue_primary</item>
         <item name="colorPrimaryDark">@color/throne_lightblue_dark</item>
         <item name="colorAccent">@color/throne_lightblue_accent</item>
+        <item name="colorSurface">@color/throne_lightblue_surface</item>
+        <item name="android:colorBackground">@color/throne_lightblue_surface</item>
+        <item name="android:windowBackground">@color/throne_lightblue_surface</item>
+        <item name="colorOnSurface">@color/throne_lightblue_text</item>
+        <item name="colorOnBackground">@color/throne_lightblue_text</item>
+        <item name="android:textColorPrimary">@color/throne_lightblue_text</item>
+        <item name="android:textColorSecondary">@color/throne_lightblue_muted</item>
+        <item name="colorControlNormal">@color/throne_lightblue_muted</item>
         <item name="cardElevatedSurfaceColor">@color/throne_lightblue_card</item>
         <item name="throneSurface">@color/throne_lightblue_surface</item>
         <item name="throneSurfaceAlt">@color/throne_lightblue_alt</item>
@@ -850,17 +1170,42 @@
         <item name="throneTextMuted">@color/throne_lightblue_muted</item>
     </style>
 
-    <style name="Theme.SagerNet.Dialog.ThroneLightBlue">
+    <style name="Theme.SagerNet.Dialog.ThroneLightBlue" parent="Theme.SagerNet.Dialog.ThroneLightBase">
         <item name="colorPrimary">@color/throne_lightblue_primary</item>
         <item name="colorPrimaryDark">@color/throne_lightblue_dark</item>
         <item name="colorAccent">@color/throne_lightblue_accent</item>
+        <item name="colorSurface">@color/throne_lightblue_surface</item>
+        <item name="android:colorBackground">@color/throne_lightblue_surface</item>
+        <item name="colorOnSurface">@color/throne_lightblue_text</item>
+        <item name="colorOnBackground">@color/throne_lightblue_text</item>
+        <item name="android:textColorPrimary">@color/throne_lightblue_text</item>
+        <item name="android:textColorSecondary">@color/throne_lightblue_muted</item>
+        <item name="colorControlNormal">@color/throne_lightblue_muted</item>
         <item name="cardElevatedSurfaceColor">@color/throne_lightblue_card</item>
+        <item name="throneSurface">@color/throne_lightblue_surface</item>
+        <item name="throneSurfaceAlt">@color/throne_lightblue_alt</item>
+        <item name="throneToolbarBg">@color/throne_lightblue_button</item>
+        <item name="throneBorder">@color/throne_lightblue_border</item>
+        <item name="throneButtonBg">@color/throne_lightblue_button</item>
+        <item name="throneRunningRow">@color/throne_lightblue_running_row</item>
+        <item name="throneRunningMark">@color/throne_lightblue_primary</item>
+        <item name="throneStatusBarBg">@color/throne_lightblue_alt</item>
+        <item name="throneTextPrimary">@color/throne_lightblue_text</item>
+        <item name="throneTextMuted">@color/throne_lightblue_muted</item>
     </style>
 
-    <style name="Theme.SagerNet.ThroneSoftPink">
+    <style name="Theme.SagerNet.ThroneSoftPink" parent="Theme.SagerNet.ThroneLightBase">
         <item name="colorPrimary">@color/throne_softpink_primary</item>
         <item name="colorPrimaryDark">@color/throne_softpink_dark</item>
         <item name="colorAccent">@color/throne_softpink_accent</item>
+        <item name="colorSurface">@color/throne_softpink_surface</item>
+        <item name="android:colorBackground">@color/throne_softpink_surface</item>
+        <item name="android:windowBackground">@color/throne_softpink_surface</item>
+        <item name="colorOnSurface">@color/throne_softpink_text</item>
+        <item name="colorOnBackground">@color/throne_softpink_text</item>
+        <item name="android:textColorPrimary">@color/throne_softpink_text</item>
+        <item name="android:textColorSecondary">@color/throne_softpink_muted</item>
+        <item name="colorControlNormal">@color/throne_softpink_muted</item>
         <item name="cardElevatedSurfaceColor">@color/throne_softpink_card</item>
         <item name="throneSurface">@color/throne_softpink_surface</item>
         <item name="throneSurfaceAlt">@color/throne_softpink_alt</item>
@@ -874,11 +1219,28 @@
         <item name="throneTextMuted">@color/throne_softpink_muted</item>
     </style>
 
-    <style name="Theme.SagerNet.Dialog.ThroneSoftPink">
+    <style name="Theme.SagerNet.Dialog.ThroneSoftPink" parent="Theme.SagerNet.Dialog.ThroneLightBase">
         <item name="colorPrimary">@color/throne_softpink_primary</item>
         <item name="colorPrimaryDark">@color/throne_softpink_dark</item>
         <item name="colorAccent">@color/throne_softpink_accent</item>
+        <item name="colorSurface">@color/throne_softpink_surface</item>
+        <item name="android:colorBackground">@color/throne_softpink_surface</item>
+        <item name="colorOnSurface">@color/throne_softpink_text</item>
+        <item name="colorOnBackground">@color/throne_softpink_text</item>
+        <item name="android:textColorPrimary">@color/throne_softpink_text</item>
+        <item name="android:textColorSecondary">@color/throne_softpink_muted</item>
+        <item name="colorControlNormal">@color/throne_softpink_muted</item>
         <item name="cardElevatedSurfaceColor">@color/throne_softpink_card</item>
+        <item name="throneSurface">@color/throne_softpink_surface</item>
+        <item name="throneSurfaceAlt">@color/throne_softpink_alt</item>
+        <item name="throneToolbarBg">@color/throne_softpink_button</item>
+        <item name="throneBorder">@color/throne_softpink_border</item>
+        <item name="throneButtonBg">@color/throne_softpink_button</item>
+        <item name="throneRunningRow">@color/throne_softpink_running_row</item>
+        <item name="throneRunningMark">@color/throne_softpink_primary</item>
+        <item name="throneStatusBarBg">@color/throne_softpink_alt</item>
+        <item name="throneTextPrimary">@color/throne_softpink_text</item>
+        <item name="throneTextMuted">@color/throne_softpink_muted</item>
     </style>
 
     <style name="Theme.Start" parent="Theme.MaterialComponents.DayNight">

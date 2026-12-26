@@ -167,7 +167,7 @@
                     android:layout_height="26dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_desktop_input"
-                    android:hint="Filter logs…"
+                    android:hint="@string/desktop_log_filter_hint"
                     android:imeOptions="actionDone"
                     android:inputType="text"
                     android:paddingStart="6dp"
@@ -214,7 +214,7 @@
                     android:gravity="center"
                     android:paddingStart="8dp"
                     android:paddingEnd="8dp"
-                    android:text="Clear"
+                    android:text="@string/desktop_log_clear"
                     android:textColor="?attr/throneTextPrimary"
                     android:textSize="11sp" />
 
@@ -276,7 +276,7 @@
                     android:gravity="center"
                     android:paddingStart="8dp"
                     android:paddingEnd="8dp"
-                    android:text="Full View"
+                    android:text="@string/desktop_full_view"
                     android:textColor="?attr/throneTextPrimary"
                     android:textSize="11sp" />
 

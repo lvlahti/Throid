@@ -70,7 +70,7 @@ class DiagnosticsFragment : Fragment(R.layout.layout_diagnostics) {
         super.onViewCreated(view, savedInstanceState)
         val binding = LayoutDiagnosticsBinding.bind(view)
         this.binding = binding
-        view.applyListInsets()
+        view.applyListInsets(bottom = activity !is io.nekohasekai.sagernet.ui.MainActivity)
         statusColors = binding.diagnosticsStatus.textColors
 
         val options = DiagnosticsCapture.options

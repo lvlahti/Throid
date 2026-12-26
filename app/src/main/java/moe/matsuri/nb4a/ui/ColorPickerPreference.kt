@@ -2,6 +2,7 @@ package moe.matsuri.nb4a.ui
 
 import android.content.Context
 import android.content.res.Resources
+import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
@@ -12,17 +13,21 @@ import android.view.ViewGroup
 import android.widget.GridLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.content.res.TypedArrayUtils
+import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.DrawableCompat
 import androidx.core.view.setPadding
 import androidx.preference.Preference
 import androidx.preference.PreferenceViewHolder
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.ktx.getColorAttr
+import io.nekohasekai.sagernet.utils.Theme
 import kotlin.math.roundToInt
 
 class ColorPickerPreference
@@ -47,27 +52,44 @@ class ColorPickerPreference
             inited = true
 
             val previewColor = context.getColorAttr(R.attr.colorPrimary)
+            val surfaceColor = MaterialColors.getColor(
+                context, com.google.android.material.R.attr.colorSurface, Color.WHITE
+            )
             val preview = getNekoImageViewAtColor(previewColor, 48, 0)
-            applyWhiteSwatchBorder(preview, previewColor)
+            applySwatchBorder(preview, previewColor, surfaceColor, selected = false)
             widgetFrame.addView(preview)
             widgetFrame.visibility = View.VISIBLE
         }
     }
 
-    private fun applyWhiteSwatchBorder(view: ImageView, color: Int) {
-        // A white swatch is invisible on white: add a dashed outline
-        if (color != ContextCompat.getColor(context, R.color.color_white_theme)) return
+    private fun applySwatchBorder(
+        view: ImageView,
+        color: Int,
+        surfaceColor: Int,
+        selected: Boolean,
+    ) {
         val factor = view.resources.displayMetrics.density
+        val lowContrast = ColorUtils.calculateContrast(color, surfaceColor) < 1.8
+        if (!lowContrast && !selected) return
+
+        val strokeColor = if (selected) {
+            context.getColorAttr(R.attr.throneRunningMark)
+        } else if (ColorUtils.calculateLuminance(surfaceColor) < 0.5) {
+            0x88FFFFFF.toInt()
+        } else {
+            0x88000000.toInt()
+        }
         val ring = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(color)
-            setStroke(
-                (2 * factor).roundToInt(), 0xFF9E9E9E.toInt(),
-                4 * factor, 3 * factor
-            )
+            setColor(if (lowContrast) color else Color.TRANSPARENT)
+            if (selected) {
+                setStroke((3 * factor).roundToInt(), strokeColor)
+            } else {
+                setStroke((2 * factor).roundToInt(), strokeColor, 4 * factor, 3 * factor)
+            }
         }
-        // The icon's inner circle spans 2/3 of the viewport: inset by 1/6 so the dashes hug the swatch
-        val inset = (view.layoutParams.width ?: 0) / 6
+        val sizePx = view.layoutParams.width
+        val inset = if (selected) (sizePx / 12) else (sizePx / 6)
         view.background = InsetDrawable(ring, inset, inset, inset, inset)
     }
 
@@ -97,6 +119,14 @@ class ColorPickerPreference
     override fun onClick() {
         super.onClick()
 
+        val factor = context.resources.displayMetrics.density
+        val pad = (12 * factor).roundToInt()
+        val surfaceColor = MaterialColors.getColor(
+            context, com.google.android.material.R.attr.colorSurface, Color.WHITE
+        )
+        val currentThemeId = getPersistedInt(Theme.THRONE_QDARK).let {
+            if (it == 0) Theme.THRONE_QDARK else it
+        }
         lateinit var dialog: AlertDialog
 
         val grid = GridLayout(context).apply {
@@ -110,7 +140,7 @@ class ColorPickerPreference
 
                 val themeId = i
                 val view = getNekoImageViewAtColor(color, 64, 0).apply {
-                    applyWhiteSwatchBorder(this, color)
+                    applySwatchBorder(this, color, surfaceColor, selected = themeId == currentThemeId)
                     setOnClickListener {
                         persistInt(themeId)
                         dialog.dismiss()
@@ -122,14 +152,19 @@ class ColorPickerPreference
 
         }
 
-        dialog = MaterialAlertDialogBuilder(context).setTitle(title)
-            .setView(LinearLayout(context).apply {
+        val content = ScrollView(context).apply {
+            addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER
+                setPadding(pad, pad, pad, pad)
                 layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 )
                 addView(grid)
             })
+        }
+
+        dialog = MaterialAlertDialogBuilder(context).setTitle(title)
+            .setView(content)
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }

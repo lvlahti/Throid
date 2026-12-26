@@ -95,7 +95,7 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group), Toolbar.OnMenuItem
         toolbar?.setOnMenuItemClickListener(this)
 
         groupListView = view.findViewById(R.id.group_list)
-        groupListView.applyListInsets()
+        groupListView.applyListInsets(bottom = activity !is MainActivity)
         groupListView.layoutManager = FixedLinearLayoutManager(groupListView)
         groupAdapter = GroupAdapter()
         groupListView.adapter = groupAdapter

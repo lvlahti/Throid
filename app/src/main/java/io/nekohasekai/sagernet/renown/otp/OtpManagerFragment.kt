@@ -24,6 +24,7 @@ import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.ktx.dp2px
 import io.nekohasekai.sagernet.ktx.snackbar
+import io.nekohasekai.sagernet.ui.MainActivity
 import io.nekohasekai.sagernet.ui.ToolbarFragment
 import io.nekohasekai.sagernet.widget.applyListInsets
 import kotlinx.coroutines.CancellationException
@@ -67,7 +68,7 @@ class OtpManagerFragment : ToolbarFragment(R.layout.layout_otp_manager), Toolbar
         emptyView = view.findViewById(R.id.otp_empty)
         recycler.layoutManager = LinearLayoutManager(requireContext())
         recycler.adapter = adapter
-        recycler.applyListInsets()
+        recycler.applyListInsets(bottom = activity !is MainActivity)
 
         reloadAccounts()
 

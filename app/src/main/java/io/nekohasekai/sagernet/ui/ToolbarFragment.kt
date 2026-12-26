@@ -19,12 +19,16 @@ open class ToolbarFragment : Fragment {
     // Null when the layout has no toolbar or the view is not created yet
     var toolbar: Toolbar? = null
 
+    open val usesDesktopSubscreenBar: Boolean get() = false
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         val appbar = view.findViewById<AppBarLayout>(R.id.appbar)
         // Inside the desktop MainActivity shell, the desktop topbar already handles the status bar inset.
         if (activity !is MainActivity) {
             appbar?.applyTopInset()
+        } else if (usesDesktopSubscreenBar) {
+            appbar?.visibility = View.GONE
         }
         toolbar = view.findViewById(R.id.toolbar)
         if (this !is ConfigurationFragment) {
@@ -35,8 +39,8 @@ open class ToolbarFragment : Fragment {
                     ?: activity?.onBackPressedDispatcher?.onBackPressed()
             }
         }
-        // White theme: the toolbar is white, so the menu, title and navigation icon turn dark
-        if (Theme.isWhiteTheme()) {
+        // Light toolbar themes: title and navigation icon turn dark
+        if (Theme.hasLightToolbar(requireContext())) {
             toolbar?.apply {
                 setTitleTextColor(ContextCompat.getColor(requireContext(), R.color.black))
                 navigationIcon?.setTint(ContextCompat.getColor(requireContext(), R.color.black))

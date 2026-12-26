@@ -84,7 +84,7 @@ class LiveGraphsFragment : ToolbarFragment(R.layout.layout_live_graphs), Toolbar
         toolbar?.setTitle(R.string.live_graphs)
         toolbar?.inflateMenu(R.menu.live_graphs_menu)
         toolbar?.setOnMenuItemClickListener(this)
-        binding.liveScroll.applyListInsets()
+        binding.liveScroll.applyListInsets(bottom = activity !is MainActivity)
 
         val context = requireContext()
         legend.clear()

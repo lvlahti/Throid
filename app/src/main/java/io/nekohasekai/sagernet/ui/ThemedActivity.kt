@@ -101,9 +101,13 @@ abstract class ThemedActivity : AppCompatActivity {
         super.onDestroy()
     }
 
+    protected open fun statusBarColorAttr(): Int = R.attr.colorPrimary
+
+    protected open fun navigationBarColorAttr(): Int = android.R.attr.colorBackground
+
     /** Status bar icons in contrast to the toolbar colour (dark icons on light bars such as the white theme's). */
     private fun statusBarStyle(): SystemBarStyle {
-        val toolbar = MaterialColors.getColor(this, R.attr.colorPrimary, Color.BLACK)
+        val toolbar = MaterialColors.getColor(this, statusBarColorAttr(), Color.BLACK)
         lightStatusBar = ColorUtils.calculateLuminance(toolbar) > 0.5
         return if (lightStatusBar) {
             SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
@@ -113,7 +117,14 @@ abstract class ThemedActivity : AppCompatActivity {
     }
 
     /** Navigation bar icons follow the window background; 3-button navigation keeps a scrim. */
-    private fun navigationBarStyle() = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { Theme.usingNightMode() }
+    private fun navigationBarStyle(): SystemBarStyle {
+        val navBg = MaterialColors.getColor(
+            this,
+            navigationBarColorAttr(),
+            if (Theme.isDarkTheme()) Color.BLACK else Color.WHITE,
+        )
+        return SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { ColorUtils.calculateLuminance(navBg) <= 0.5 }
+    }
 
     override fun onContentChanged() {
         super.onContentChanged()

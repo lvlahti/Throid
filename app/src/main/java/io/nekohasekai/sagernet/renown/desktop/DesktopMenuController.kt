@@ -413,6 +413,7 @@ class DesktopMenuController(
         m.add(3, 509, 8, R.string.webdav_part_ip_lists)
         m.add(3, 510, 9, R.string.desktop_warp_finder)
         m.add(3, 511, 10, R.string.settings_backup)
+        m.add(3, 512, 11, R.string.live_graphs)
 
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
@@ -433,6 +434,7 @@ class DesktopMenuController(
                 509 -> activity.startActivity(Intent(activity, IpListsActivity::class.java))
                 510 -> activity.startActivity(Intent(activity, WarpFinderActivity::class.java))
                 511 -> activity.displayFragmentWithId(R.id.nav_backup)
+                512 -> activity.displayFragmentWithId(R.id.nav_live_graphs)
             }
             true
         }

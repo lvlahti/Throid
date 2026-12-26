@@ -46,7 +46,7 @@ class SettingsScreenActivity : ThemedActivity(R.layout.layout_settings_screen),
         toolbar.setNavigationIcon(R.drawable.baseline_arrow_back_24)
         toolbar.setNavigationContentDescription(R.string.navigation_back)
         toolbar.setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
-        if (Theme.isWhiteTheme()) {
+        if (Theme.hasLightToolbar(this)) {
             val black = ContextCompat.getColor(this, R.color.black)
             toolbar.setTitleTextColor(black)
             toolbar.navigationIcon?.setTint(black)

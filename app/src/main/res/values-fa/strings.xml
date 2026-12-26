@@ -3493,6 +3493,10 @@
     <string name="desktop_filter_hint">جستجوی نام، پروتکل، آدرس، port=443…</string>
 
     <string name="desktop_panel_logs">گزارش‌ها</string>
+    <string name="desktop_log_filter_hint">فیلتر گزارش‌ها…</string>
+    <string name="desktop_log_clear">پاک کردن</string>
+    <string name="desktop_full_view">نمای کامل</string>
+    <string name="desktop_ping">پینگ</string>
     <string name="desktop_panel_connections">اتصال‌ها</string>
     <string name="desktop_panel_graph">نمودار ترافیک</string>
     <string name="desktop_panel_runtime">آمار زنده</string>

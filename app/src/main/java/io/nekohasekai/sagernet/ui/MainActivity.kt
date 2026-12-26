@@ -125,6 +125,10 @@ class MainActivity : ThemedActivity(),
     private var syncingControls = false
     private var lastPingMs: Int? = null
 
+    override fun statusBarColorAttr(): Int = R.attr.throneToolbarBg
+
+    override fun navigationBarColorAttr(): Int = R.attr.throneStatusBarBg
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         connectionRequest.restoreState()
@@ -133,15 +137,45 @@ class MainActivity : ThemedActivity(),
         binding = LayoutMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        // Apply top & bottom system bar insets cleanly to the desktop chrome
+        // Apply top, bottom, and horizontal display-cutout/system bar insets cleanly to the desktop chrome
         val topBar = binding.root.findViewById<View>(R.id.desktop_topbar)
+        val controlStrip = binding.root.findViewById<View>(R.id.desktop_control_strip)
+        val subscreenChrome = binding.root.findViewById<View>(R.id.desktop_subscreen_bar)
         val statusBar = binding.root.findViewById<View>(R.id.desktop_status_bar)
-        val initialTopPad = topBar.paddingTop
-        val initialBottomPad = statusBar.paddingBottom
+        val initTopPad = topBar.paddingTop
+        val initTopLeft = topBar.paddingLeft
+        val initTopRight = topBar.paddingRight
+        val initControlLeft = controlStrip?.paddingLeft ?: 0
+        val initControlRight = controlStrip?.paddingRight ?: 0
+        val initSubLeft = subscreenChrome?.paddingLeft ?: 0
+        val initSubRight = subscreenChrome?.paddingRight ?: 0
+        val initStatusBottom = statusBar.paddingBottom
+        val initStatusLeft = statusBar.paddingLeft
+        val initStatusRight = statusBar.paddingRight
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
-            val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            topBar.updatePadding(top = initialTopPad + sysBars.top)
-            statusBar.updatePadding(bottom = initialBottomPad + sysBars.bottom)
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            topBar.updatePadding(
+                left = initTopLeft + bars.left,
+                top = initTopPad + bars.top,
+                right = initTopRight + bars.right,
+            )
+            if (controlStrip != null && controlStrip.parent === binding.root) {
+                controlStrip.updatePadding(
+                    left = initControlLeft + bars.left,
+                    right = initControlRight + bars.right,
+                )
+            }
+            subscreenChrome?.updatePadding(
+                left = initSubLeft + bars.left,
+                right = initSubRight + bars.right,
+            )
+            statusBar.updatePadding(
+                left = initStatusLeft + bars.left,
+                right = initStatusRight + bars.right,
+                bottom = initStatusBottom + bars.bottom,
+            )
             insets
         }
 
@@ -565,9 +599,10 @@ class MainActivity : ThemedActivity(),
 
     private fun syncSubscreenBar(fragment: ToolbarFragment?) {
         val onServers = fragment is ConfigurationFragment
-        subscreenBar.isVisible = !onServers
+        val showBar = !onServers && fragment?.usesDesktopSubscreenBar == true
+        subscreenBar.isVisible = showBar
         monitoringPanel.setVisible(onServers)
-        if (!onServers) {
+        if (showBar) {
             subscreenTitle.text = when (fragment) {
                 is SettingsFragment -> getString(R.string.settings)
                 is RouteFragment -> getString(R.string.menu_route)
@@ -785,7 +820,7 @@ class MainActivity : ThemedActivity(),
         val pDn = Formatter.formatShortFileSize(this, stats.rxRateProxy)
         val dUp = Formatter.formatShortFileSize(this, stats.txRateDirect)
         val dDn = Formatter.formatShortFileSize(this, stats.rxRateDirect)
-        statusSpeed.text = "Proxy: ↑$pUp ↓$pDn\nDirect: ↑$dUp ↓$dDn"
+        statusSpeed.text = "Proxy: ↑$pUp/s ↓$pDn/s\nDirect: ↑$dUp/s ↓$dDn/s"
         monitoringPanel.pushLiveSpeed(stats.rxRateProxy, stats.txRateProxy, stats.rxRateDirect, stats.txRateDirect)
     }
 

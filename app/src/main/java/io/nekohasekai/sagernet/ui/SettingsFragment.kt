@@ -70,8 +70,10 @@ class SettingsFragment : ToolbarFragment(R.layout.layout_settings_desktop),
         }
     }
 
+    override val usesDesktopSubscreenBar: Boolean = true
+
     private data class SubTabSpec(
-        val label: String,
+        @androidx.annotation.StringRes val labelRes: Int,
         val fragmentClass: Class<out Fragment>? = null,
         val action: (() -> Unit)? = null,
     )
@@ -98,7 +100,7 @@ class SettingsFragment : ToolbarFragment(R.layout.layout_settings_desktop),
 
     private val listInsets = object : FragmentManager.FragmentLifecycleCallbacks() {
         override fun onFragmentViewCreated(fm: FragmentManager, f: Fragment, v: View, savedInstanceState: Bundle?) {
-            (f as? PreferenceFragmentCompat)?.listView?.applyListInsets()
+            (f as? PreferenceFragmentCompat)?.listView?.applyListInsets(bottom = activity !is MainActivity)
         }
     }
 
@@ -160,36 +162,36 @@ class SettingsFragment : ToolbarFragment(R.layout.layout_settings_desktop),
 
     private fun subTabsFor(primary: Int): List<SubTabSpec> = when (primary) {
         TAB_BASIC -> listOf(
-            SubTabSpec("General", GeneralSettingsFragment::class.java),
-            SubTabSpec("Appearance", AppearanceSettingsFragment::class.java),
-            SubTabSpec("Connection", InboundSettingsFragment::class.java),
-            SubTabSpec("Testing", TestingSettingsFragment::class.java),
-            SubTabSpec("Subscriptions", SubscriptionSettingsFragment::class.java),
-            SubTabSpec("Actions by Network", io.nekohasekai.sagernet.ui.settings.NetworkActionsFragment::class.java),
-            SubTabSpec("Root", io.nekohasekai.sagernet.ui.settings.RootSettingsFragment::class.java),
-            SubTabSpec("Core & Logs", CoreSettingsFragment::class.java),
-            SubTabSpec("Diagnostics", DiagnosticsFragment::class.java),
-            SubTabSpec("Backup", BackupFragment::class.java),
+            SubTabSpec(R.string.settings_general, GeneralSettingsFragment::class.java),
+            SubTabSpec(R.string.settings_appearance, AppearanceSettingsFragment::class.java),
+            SubTabSpec(R.string.cag_connection, InboundSettingsFragment::class.java),
+            SubTabSpec(R.string.settings_testing, TestingSettingsFragment::class.java),
+            SubTabSpec(R.string.subscription, SubscriptionSettingsFragment::class.java),
+            SubTabSpec(R.string.network_actions, io.nekohasekai.sagernet.ui.settings.NetworkActionsFragment::class.java),
+            SubTabSpec(R.string.root_settings, io.nekohasekai.sagernet.ui.settings.RootSettingsFragment::class.java),
+            SubTabSpec(R.string.settings_core, CoreSettingsFragment::class.java),
+            SubTabSpec(R.string.settings_diagnostics, DiagnosticsFragment::class.java),
+            SubTabSpec(R.string.settings_backup, BackupFragment::class.java),
         )
         TAB_ROUTING -> listOf(
-            SubTabSpec("Routing", RoutingSettingsFragment::class.java),
-            SubTabSpec("DNS", DnsSettingsFragment::class.java),
-            SubTabSpec("DNS Advanced", DnsAdvancedSettingsFragment::class.java),
-            SubTabSpec("Exit / WARP", WarpSettingsFragment::class.java),
-            SubTabSpec("Xray Geo", XrayGeoSettingsFragment::class.java),
-            SubTabSpec("IP Lists", action = {
+            SubTabSpec(R.string.settings_routing, RoutingSettingsFragment::class.java),
+            SubTabSpec(R.string.settings_dns, DnsSettingsFragment::class.java),
+            SubTabSpec(R.string.dns_advanced, DnsAdvancedSettingsFragment::class.java),
+            SubTabSpec(R.string.exit_through, WarpSettingsFragment::class.java),
+            SubTabSpec(R.string.xray_geo_assets, XrayGeoSettingsFragment::class.java),
+            SubTabSpec(R.string.webdav_part_ip_lists, action = {
                 startActivity(Intent(requireContext(), io.nekohasekai.sagernet.ui.iplist.IpListsActivity::class.java))
             }),
         )
         TAB_TUN -> listOf(
-            SubTabSpec("Tun Settings", TunSettingsFragment::class.java),
+            SubTabSpec(R.string.desktop_settings_tun, TunSettingsFragment::class.java),
         )
         TAB_PRESETS -> listOf(
-            SubTabSpec("Multiplex & TLS", PresetSettingsFragment::class.java),
+            SubTabSpec(R.string.settings_presets, PresetSettingsFragment::class.java),
         )
         TAB_INTEGRATION -> listOf(
-            SubTabSpec("Core APIs", CoreSettingsFragment::class.java),
-            SubTabSpec("All / Reset", SettingsPreferenceFragment::class.java),
+            SubTabSpec(R.string.cag_api_dashboard, CoreSettingsFragment::class.java),
+            SubTabSpec(R.string.settings, SettingsPreferenceFragment::class.java),
         )
         else -> emptyList()
     }
@@ -241,7 +243,7 @@ class SettingsFragment : ToolbarFragment(R.layout.layout_settings_desktop),
         val marginEnd = dp2px(4)
         subs.forEachIndexed { idx, spec ->
             val tv = TextView(ctx).apply {
-                text = spec.label
+                text = ctx.getString(spec.labelRes)
                 textSize = 11.5f
                 gravity = Gravity.CENTER
                 setTextColor(ctx.getColorAttr(R.attr.throneTextPrimary))
@@ -280,7 +282,7 @@ class SettingsFragment : ToolbarFragment(R.layout.layout_settings_desktop),
         }
         val fragment = childFragmentManager.fragmentFactory.instantiate(requireContext().classLoader, cls.name)
         fragment.arguments = Bundle().apply {
-            putCharSequence(SettingsScreenFragment.ARG_TITLE, spec.label)
+            putCharSequence(SettingsScreenFragment.ARG_TITLE, getString(spec.labelRes))
         }
         childFragmentManager.beginTransaction()
             .setReorderingAllowed(true)
