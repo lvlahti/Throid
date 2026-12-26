@@ -271,7 +271,17 @@ class ThroidScreenshotTest {
                 created.ipOut = meta.ip
                 created.rx = meta.rx
                 created.tx = meta.tx
-                SagerDatabase.proxyDao.updateProxy(created)
+                SagerDatabase.proxyDao.updateTestResult(
+                    proxyId = created.id,
+                    latency = created.latency,
+                    latencyAt = created.latencyAt,
+                    dlSpeed = created.dlSpeed,
+                    ulSpeed = created.ulSpeed,
+                    testCountry = created.testCountry,
+                    ipOut = created.ipOut,
+                    testError = null,
+                )
+                SagerDatabase.proxyDao.addTraffic(created.id, created.rx, created.tx)
                 if (firstId == 0L) firstId = created.id
             }
             DataStore.selectedProxy = firstId

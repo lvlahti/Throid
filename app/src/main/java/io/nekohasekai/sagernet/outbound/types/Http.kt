@@ -9,23 +9,46 @@ import io.nekohasekai.sagernet.outbound.QtStrings
 import io.nekohasekai.sagernet.outbound.common.Tls
 import io.nekohasekai.sagernet.outbound.json.JsonObject
 import io.nekohasekai.sagernet.outbound.json.JsonValues
-import io.nekohasekai.sagernet.outbound.link.Base64Strict
 import io.nekohasekai.sagernet.outbound.link.LinkBuilder
 import io.nekohasekai.sagernet.outbound.link.LinkCodec
 import io.nekohasekai.sagernet.outbound.link.LinkParser
+import io.nekohasekai.sagernet.outbound.link.readLinkSecurity
 import io.nekohasekai.sagernet.validation.Issue
 import io.nekohasekai.sagernet.validation.ParseDiag
 import io.nekohasekai.sagernet.validation.Severity
+import io.nekohasekai.sagernet.validation.Validation
 import io.nekohasekai.sagernet.validation.addIssue
+import io.nekohasekai.sagernet.validation.readChecked
 import io.nekohasekai.sagernet.validation.vtr
 
 /** The Checks of http.h. */
 object HttpChecks {
+    @JvmField
+    val VERSIONS: List<String> = listOf("0", "1", "2", "3")
+
     /** The core sends Proxy-Authorization only when a user name is set. */
     @JvmStatic
     fun httpAuth(username: String, password: String): String {
         if (password.isEmpty() || username.isNotEmpty()) return ""
         return vtr(R.string.validation_socks_username_missing)
+    }
+
+    /** HTTP/3 and HTTP/2 without fallback need TLS, and only HTTP/1.1 sends a path or a Host header. */
+    @JvmStatic
+    fun httpVersion(version: Int, fallback: Boolean, tls: Boolean, path: String, headers: List<String>): String {
+        if (version == 3 && !tls) return vtr(R.string.validation_http_version_tls)
+        if (version == 2 && !fallback && !tls) return vtr(R.string.validation_http2_version_tls)
+        val host = headers.filterIndexed { i, _ -> i % 2 == 0 }.any { it.equals("host", ignoreCase = true) }
+        if ((version == 2 || version == 3) && (path.isNotEmpty() || host)) return vtr(R.string.validation_http_version_path)
+        return ""
+    }
+
+    /** A duration the core refuses, when not zero, for HTTP/1.1 (option/http.go unmarshalVersionOptions); MASQUE IP shares it. */
+    @JvmStatic
+    fun connectionRotationInterval(text: String, version: Int): String {
+        val message = Validation.duration(text)
+        if (message.isNotEmpty() || version != 1 || (Validation.parseDurationNs(text) ?: 0L) == 0L) return message
+        return vtr(R.string.validation_http_rotation_version)
     }
 }
 
@@ -35,9 +58,14 @@ class Http : Outbound("http") {
     @JvmField var password: String = ""
     @JvmField var path: String = ""
     @JvmField var headers: MutableList<String> = ArrayList()
+    /** 0 = HTTP/2 over TLS falling back to HTTP/1.1 (HTTP/1.1 with a path or Host header), 1, 2 or 3. */
+    @JvmField var version: Int = 0
+    @JvmField var disable_version_fallback: Boolean = false
+    @JvmField var connection_rotation_interval: String = ""
     @JvmField var tls: Tls = Tls()
 
     override fun hasTls(): Boolean = true
+    override fun dropsReality(): Boolean = version == 3
     override fun getTls(): Tls = tls
 
     /** http::ParseFromLink (http.cpp). */
@@ -46,16 +74,9 @@ class Http : Outbound("http") {
         if (!url.isValid) return false
         val q = url.query
         super.parseFromLink(url)
-        username = url.userName
-        password = url.password
-        // v2rayN base64s "user:pass" into the username; a plain name like "user" is valid base64 too
-        if (password.isEmpty() && username.isNotEmpty()) {
-            val decoded = Base64Strict.decodeToString(username)
-            if (decoded.contains(':')) {
-                username = QtStrings.substrBefore(decoded, ":")
-                password = QtStrings.substrAfter(decoded, ":")
-            }
-        }
+        val (linkUser, linkPassword) = url.base64UserInfoPair()
+        username = linkUser
+        password = linkPassword
         // some providers set only the password (http://:token@host); the username must equal it
         if (username.isEmpty() && password.isNotEmpty()) username = password
         if (q.has("path")) path = q.valueFully("path")
@@ -68,7 +89,7 @@ class Http : Outbound("http") {
                 headers = ArrayList()
             }
         }
-        if (url.scheme == "https" || q.valueFully("security") == "tls") {
+        if (url.scheme == "https" || readLinkSecurity(q).enablesTls) {
             tls.parseFromLink(url)
             tls.enabled = true
         }
@@ -84,7 +105,7 @@ class Http : Outbound("http") {
         username = proxy.string("username")
         password = proxy.string("password")
         for ((key, value) in proxy.stringMap("headers")) headers.addAll(listOf(key, value))
-        tls.parseFromClash(node, clashTlsOn(proxy))
+        tls.parseFromClash(proxy, clashTlsOn(proxy))
         return true
     }
 
@@ -96,6 +117,11 @@ class Http : Outbound("http") {
         if (obj.contains("password")) password = obj.string("password")
         if (obj.contains("path")) path = obj.string("path")
         if (obj.contains("headers") && obj.isObject("headers")) headers = JsonValues.objectToPairList(obj.obj("headers"))
+        version = readChecked(obj, "version", version) { Validation.oneOf(it, HttpChecks.VERSIONS) }
+        if (obj.contains("disable_version_fallback")) disable_version_fallback = obj.bool("disable_version_fallback")
+        connection_rotation_interval = readChecked(obj, "connection_rotation_interval", connection_rotation_interval) {
+            HttpChecks.connectionRotationInterval(it, version)
+        }
         if (obj.contains("tls")) tls.parseFromJson(obj.obj("tls"))
         return true
     }
@@ -128,6 +154,9 @@ class Http : Outbound("http") {
         if (path.isNotEmpty()) obj["path"] = path
         val headerObj = JsonValues.pairListToObject(headers)
         if (headerObj.isNotEmpty()) obj["headers"] = headerObj
+        if (version != 0) obj["version"] = version
+        if (disable_version_fallback) obj["disable_version_fallback"] = true
+        if (connection_rotation_interval.isNotEmpty()) obj["connection_rotation_interval"] = connection_rotation_interval
         val tlsObj = tls.exportToJson()
         if (tlsObj.isNotEmpty()) obj["tls"] = tlsObj
         return obj
@@ -143,7 +172,16 @@ class Http : Outbound("http") {
         if (path.isNotEmpty()) obj["path"] = path
         val headerObj = JsonValues.pairListToObject(headers)
         if (headerObj.isNotEmpty()) obj["headers"] = headerObj
+        if (version != 0) obj["version"] = version
+        if (disable_version_fallback) obj["disable_version_fallback"] = true
+        // An imported HTTP/1.1 profile may still carry one, which the core would refuse.
+        if (version != 1 && connection_rotation_interval.isNotBlank()) obj["connection_rotation_interval"] = connection_rotation_interval.trim()
         val tlsObj = tls.build(ctx)
+        // HTTP/3 dials through qtls, which takes neither uTLS nor REALITY.
+        if (version == 3) {
+            tlsObj.remove("utls")
+            tlsObj.remove("reality")
+        }
         if (tlsObj.isNotEmpty()) obj["tls"] = tlsObj
         return BuildResult(obj)
     }
@@ -155,5 +193,12 @@ class Http : Outbound("http") {
     override fun validate(issues: MutableList<Issue>, ctx: BuildContext) {
         super.validate(issues, ctx)
         issues.addIssue(Severity.Warning, "password", HttpChecks.httpAuth(username, password))
+        val versionText = version.toString()
+        issues.addIssue(Severity.Error, "version", Validation.oneOf(versionText, HttpChecks.VERSIONS), versionText)
+        issues.addIssue(Severity.Error, "version", HttpChecks.httpVersion(version, !disable_version_fallback, tls.enabled, path, headers))
+        issues.addIssue(
+            Severity.Error, "connection_rotation_interval",
+            HttpChecks.connectionRotationInterval(connection_rotation_interval, version), connection_rotation_interval,
+        )
     }
 }

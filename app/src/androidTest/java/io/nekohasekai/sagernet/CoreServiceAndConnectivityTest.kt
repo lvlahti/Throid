@@ -79,10 +79,10 @@ class CoreServiceAndConnectivityTest {
             Log.i(TAG, "resolveService(CoreService) = $resolved (pkg=${context.packageName})")
             assertNotNull("CoreService must resolve in PackageManager", resolved)
 
-            val session = withTimeout(15_000L) {
-                CoreServiceClient.call { it.runningTestSession() }
+            val connected = withTimeout(15_000L) {
+                CoreServiceClient.call { it.serviceConnected() }
             }
-            Log.i(TAG, "CoreService.runningTestSession() = $session")
+            Log.i(TAG, "CoreService.serviceConnected() = $connected")
 
             val checks = withTimeout(15_000L) {
                 CoreServiceClient.call { it.describeServiceChecks() }
@@ -123,12 +123,21 @@ class CoreServiceAndConnectivityTest {
                 "ss://YWVzLTI1Ni1nY206Y2ktc3MtcGFzcw==@sto.example.com:8388#CI-SS-STO",
             ).joinToString("\n")
 
-            val imported = withTimeout(20_000L) {
-                SubscriptionClient.importText(sampleLinks, group.id)
+            val tempFile = java.io.File(
+                InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+                "ci-import-${System.nanoTime()}.txt",
+            )
+            try {
+                tempFile.writeText(sampleLinks)
+                val report = withTimeout(20_000L) {
+                    CoreServiceClient.call {
+                        it.importFiles(arrayOf(tempFile.absolutePath), group.id, arrayOf("ci.txt"))
+                    }
+                }
+                Log.i(TAG, "CoreService.importFiles => ${report.contentToString()}")
+            } finally {
+                tempFile.delete()
             }
-            Log.i(TAG, "SubscriptionClient.importText => count=${imported.count}, reported=${imported.reported}, refused=${imported.refused}")
-            assertEquals("Import must not be refused", null, imported.refused)
-            assertEquals("All 4 profiles must be imported through CoreService", 4, imported.count)
 
             val after = SagerDatabase.proxyDao.getByGroup(group.id)
             assertTrue("DB count must increase by 4 (before=$beforeCount, after=${after.size})", after.size >= beforeCount + 4)
@@ -311,6 +320,18 @@ class CoreServiceAndConnectivityTest {
 
                 SagerNet.stopService()
                 withTimeout(15_000L) { stoppedDeferred.await() }
+                if (Build.VERSION.SDK_INT >= 23) {
+                    val nm = context.getSystemService(android.app.NotificationManager::class.java)
+                    val deadline = android.os.SystemClock.elapsedRealtime() + 5_000L
+                    while (android.os.SystemClock.elapsedRealtime() < deadline) {
+                        if (nm.activeNotifications.none { it.id == io.nekohasekai.sagernet.bg.ServiceNotification.notificationId }) break
+                        delay(100L)
+                    }
+                    assertTrue(
+                        "Service notification must be removed after stop",
+                        nm.activeNotifications.none { it.id == io.nekohasekai.sagernet.bg.ServiceNotification.notificationId },
+                    )
+                }
                 assertEquals("No runtime service error expected", null, lastError)
             } finally {
                 serverRunning.set(false)

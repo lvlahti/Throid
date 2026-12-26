@@ -118,6 +118,7 @@ class RuntimeStatsFragment : ToolbarFragment(R.layout.layout_runtime_stats) {
     private suspend fun refresh() {
         val ctx = context ?: return
         val connected = DataStore.serviceState.connected
+        if (!connected) lastLatencyText = "—"
         val service = (activity as? MainActivity)?.connection?.service
 
         val data = withContext(Dispatchers.IO) {

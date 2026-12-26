@@ -344,7 +344,17 @@ class ServerTableLayoutTest {
             entity.ipOut = "198.51.100.${10 + idx}"
             entity.rx = idx * 12_000_000L
             entity.tx = idx * 3_000_000L
-            SagerDatabase.proxyDao.updateProxy(entity)
+            SagerDatabase.proxyDao.updateTestResult(
+                proxyId = entity.id,
+                latency = entity.latency,
+                latencyAt = entity.latencyAt,
+                dlSpeed = entity.dlSpeed,
+                ulSpeed = entity.ulSpeed,
+                testCountry = entity.testCountry,
+                ipOut = entity.ipOut,
+                testError = null,
+            )
+            SagerDatabase.proxyDao.addTraffic(entity.id, entity.rx, entity.tx)
         }
         val all = SagerDatabase.proxyDao.getByGroup(group.id)
         if (all.isNotEmpty() && DataStore.selectedProxy <= 0L) {

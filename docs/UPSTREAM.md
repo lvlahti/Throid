@@ -6,8 +6,8 @@ Throid is an independent GPL-3.0 derivative project built with transparent track
 
 | Repository | Role | Pinned Commit Hash | Date / Version |
 | --- | --- | --- | --- |
-| [`throneproj/Throne`](https://github.com/throneproj/Throne) | Primary UX/feature reference & `ThroneCore.aar` Go core source (`core/mobile`) | `44e16c06269013bc780b902979735795cd0ad812` | Dec 2026 (sing-box `v1.15.0-alpha.17` / Throne fork `v1.11.16-20261206`) |
-| [`throneproj/ThroneForAndroid`](https://github.com/throneproj/ThroneForAndroid) | Secondary technical foundation (Android VpnService, AIDL, Room schema, config builders) | `031a0ab7e834eb7388cf741d4f8779ca9c5b556c` | v2.1.1 (Dec 2026) |
+| [`throneproj/Throne`](https://github.com/throneproj/Throne) | Primary UX/feature reference & `ThroneCore.aar` Go core source (`core/mobile`) | `e3bf89835c5a3a95b21aa8b72981c7d2f7a45323` | Dec 2026 (sing-box `v1.15.0-beta.5` / `throneproj/sing-box v1.11.16-0.20261224121630-2cfd02932e41`, `throneproj/xray-core v1.251015.1-0.20261223140228-6347fce92e09`, Go `1.27.5`) |
+| [`throneproj/ThroneForAndroid`](https://github.com/throneproj/ThroneForAndroid) | Secondary technical foundation (Android VpnService, AIDL, Room schema, config builders) | `8b511421431c6a7e6d7fd93c8d42cca822c4085c` | v2.1.2+HEAD (Dec 2026) |
 | [`throneproj/routeprofiles`](https://github.com/throneproj/routeprofiles) | Bundled routing profiles & rule-set catalog (`srslist.h`) | `rule-set` / `profile` branches | Fetched at build time |
 | [`SagerNet/sing-box-dashboard`](https://github.com/SagerNet/sing-box-dashboard) | Bundled local WebView dashboard | `gh-pages` branch | Fetched at build time |
 

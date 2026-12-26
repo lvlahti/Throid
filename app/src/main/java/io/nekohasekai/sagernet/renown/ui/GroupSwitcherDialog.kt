@@ -39,7 +39,7 @@ object GroupSwitcherDialog {
                 val count = counts[group.id] ?: 0
                 val marker = if (group.id == currentGroupId) "● " else ""
                 val badge = if (group.url.isNotBlank()) " [Sub]" else ""
-                Triple(idx, "$marker${group.displayName()}$badge ($count)", group.displayName().lowercase())
+                Triple(idx, "$marker${group.displayName()}$badge ($count)", group.displayName().lowercase(java.util.Locale.ROOT))
             }
             openDialog(context, indexed, onSelect)
         }
@@ -78,7 +78,7 @@ object GroupSwitcherDialog {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
-                val q = s?.toString().orEmpty().trim().lowercase()
+                val q = s?.toString().orEmpty().trim().lowercase(java.util.Locale.ROOT)
                 shown = if (q.isEmpty()) entries else entries.filter { it.third.contains(q) }
                 adapter.clear()
                 adapter.addAll(shown.map { it.second })

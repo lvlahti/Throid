@@ -67,9 +67,16 @@ class DesktopMenuController(
             isCheckable = true
             isChecked = lanEnabled
         }
+        val killSwitch = m.add(1, 109, 6, R.string.kill_switch).apply {
+            isCheckable = true
+            isChecked = DataStore.killSwitch
+        }
+        m.add(1, 110, 7, R.string.go_to_running_profile).apply {
+            isEnabled = DataStore.serviceState.started
+        }
 
-        m.add(2, 107, 6, R.string.menu_about)
-        m.add(2, 108, 7, R.string.desktop_exit)
+        m.add(2, 107, 8, R.string.menu_about)
+        m.add(2, 108, 9, R.string.desktop_exit)
 
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
@@ -91,8 +98,17 @@ class DesktopMenuController(
                 }
                 106 -> {
                     DataStore.inboundAddress = if (allowLan.isChecked) "127.0.0.1" else "0.0.0.0"
-                    activity.needReload()
+                    needReload()
                     onControlsChanged()
+                }
+                109 -> {
+                    val next = !killSwitch.isChecked
+                    DataStore.killSwitch = next
+                    if (!next) SagerNet.killSwitchOff()
+                    onControlsChanged()
+                }
+                110 -> {
+                    ensureServersShown()?.showRunningProfile()
                 }
                 107 -> activity.displayFragmentWithId(R.id.nav_about)
                 108 -> {
@@ -262,17 +278,17 @@ class DesktopMenuController(
                 }
                 item.itemId == 421 -> {
                     DataStore.exitThrough = ExitThrough.SERVER
-                    activity.needReload()
+                    needReload()
                     onControlsChanged()
                 }
                 item.itemId == 422 -> {
                     DataStore.exitThrough = ExitThrough.WARP
-                    activity.needReload()
+                    needReload()
                     onControlsChanged()
                 }
                 item.itemId == 403 -> {
                     DataStore.adblockEnable = !adblockItem.isChecked
-                    activity.needReload()
+                    needReload()
                     onControlsChanged()
                 }
                 item.itemId in 4200 until (4200 + shownRoutes.size) -> {
@@ -396,7 +412,7 @@ class DesktopMenuController(
         m.add(2, 508, 7, R.string.menu_log)
         m.add(3, 509, 8, R.string.webdav_part_ip_lists)
         m.add(3, 510, 9, R.string.desktop_warp_finder)
-        m.add(3, 511, 10, R.string.menu_tools)
+        m.add(3, 511, 10, R.string.settings_backup)
 
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
@@ -416,7 +432,7 @@ class DesktopMenuController(
                 508 -> activity.displayFragmentWithId(R.id.nav_logcat)
                 509 -> activity.startActivity(Intent(activity, IpListsActivity::class.java))
                 510 -> activity.startActivity(Intent(activity, WarpFinderActivity::class.java))
-                511 -> activity.displayFragmentWithId(R.id.nav_tools)
+                511 -> activity.displayFragmentWithId(R.id.nav_backup)
             }
             true
         }

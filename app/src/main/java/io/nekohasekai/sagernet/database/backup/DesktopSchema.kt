@@ -24,6 +24,9 @@ object DesktopSchema {
     /** remember_id's "no profile" (Const.hpp NoProfileId). */
     const val NO_PROFILE_ID = -1919L
 
+    /** RouteProfile.h INVALID_ID. */
+    const val INVALID_ID = -99999L
+
     val DDL: List<String> = listOf(
         """
         CREATE TABLE IF NOT EXISTS entity_ids (
@@ -167,6 +170,9 @@ object DesktopSchema {
             tls_fragment_fallback_delay TEXT,
             tls_record_fragment INTEGER NOT NULL DEFAULT 0,
             disabled INTEGER NOT NULL DEFAULT 0,
+            resolve_route_only INTEGER NOT NULL DEFAULT 0,
+            tls_fragment_method TEXT NOT NULL DEFAULT '',
+            gateway_mac_address_json TEXT,
             network_type_json TEXT,
             network_is_expensive INTEGER NOT NULL DEFAULT 0,
             package_name_regex_json TEXT,

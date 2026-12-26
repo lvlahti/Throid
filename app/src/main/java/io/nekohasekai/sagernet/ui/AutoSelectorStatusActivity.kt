@@ -10,7 +10,6 @@ import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuItem
 import android.view.ViewGroup
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.ColorInt
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
@@ -32,9 +31,7 @@ import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.databinding.LayoutAutoSelectorMemberBinding
 import io.nekohasekai.sagernet.databinding.LayoutAutoSelectorStatusBinding
 import io.nekohasekai.sagernet.ktx.Logs
-import io.nekohasekai.sagernet.ktx.needReload
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
-import io.nekohasekai.sagernet.ui.profile.ProfileSettingsActivity
 import io.nekohasekai.sagernet.ui.profile.profileSettingsIntent
 import io.nekohasekai.sagernet.ui.profiles.ProfilesDbWatcher
 import io.nekohasekai.sagernet.ui.test.LatencyColors
@@ -78,17 +75,14 @@ class AutoSelectorStatusActivity : ThemedActivity(), SagerConnection.Callback {
         val profile: ProxyEntity?,
     ) {
         val hasProblem: Boolean
-            get() = member?.hasProblem ?: (profile?.isUnavailable() == true)
+            get() = member?.hasProblem
+                ?: (profile?.isUnavailable() == true || profile?.latency == ProxyEntity.LATENCY_STALLED)
     }
 
     private lateinit var binding: LayoutAutoSelectorStatusBinding
     private val connection = SagerConnection(SagerConnection.CONNECTION_ID_AUTO_SELECTOR, true)
     private val adapter = MemberAdapter()
     private val reloads = Channel<Unit>(Channel.CONFLATED)
-
-    private val editor = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.data?.getBooleanExtra(ProfileSettingsActivity.EXTRA_RESTART_NEEDED, false) == true) needReload()
-    }
 
     private var selectorId = -1L
     private var onlyProblems = false
@@ -182,7 +176,7 @@ class AutoSelectorStatusActivity : ThemedActivity(), SagerConnection.Callback {
             val id = selectorId
             lifecycleScope.launch {
                 val profile = withContext(Dispatchers.IO) { ProfileManager.getProfile(id) }
-                if (profile != null) editor.launch(profile.profileSettingsIntent(this@AutoSelectorStatusActivity, false))
+                if (profile != null) startActivity(profile.profileSettingsIntent(this@AutoSelectorStatusActivity))
             }
             true
         }
@@ -275,7 +269,7 @@ class AutoSelectorStatusActivity : ThemedActivity(), SagerConnection.Callback {
         if (!current.active || current.selectorId != id || service == null) return current
         return withContext(Dispatchers.IO) {
             try {
-                AutoSelectorStatus.parse(service.autoSelectorStatus(true))
+                service.autoSelectorStatus(true)
             } catch (e: Exception) {
                 Logs.w(e)
                 current
@@ -412,7 +406,11 @@ class AutoSelectorStatusActivity : ThemedActivity(), SagerConnection.Callback {
         if (row.selected) return getString(R.string.autosel_note_selected)
         if (member == null) {
             val profile = row.profile ?: return getString(R.string.autosel_note_missing)
-            return if (profile.isUnavailable()) profile.testError.orEmpty() else ""
+            return when {
+                profile.isUnavailable() -> profile.testError.orEmpty()
+                profile.latency == ProxyEntity.LATENCY_STALLED -> getString(R.string.autosel_note_stalled)
+                else -> ""
+            }
         }
         val now = System.currentTimeMillis()
         if (member.priority < failback.selectedPriority && member.isUsable) {
@@ -434,6 +432,7 @@ class AutoSelectorStatusActivity : ThemedActivity(), SagerConnection.Callback {
                 if (secs > 0) getString(R.string.autosel_note_cooldown, secs) else getString(R.string.autosel_note_cooldown_now)
             }
 
+            member.isStalled -> getString(R.string.autosel_note_stalled)
             member.isDead -> member.lastError.ifEmpty { getString(R.string.autosel_note_dead) }
             member.qualified -> getString(R.string.autosel_note_qualified)
             member.state == AutoSelectorStatus.STATE_UNTESTED ->
@@ -451,16 +450,8 @@ class AutoSelectorStatusActivity : ThemedActivity(), SagerConnection.Callback {
         AutoSelectorStatus.STATE_DEAD -> getString(R.string.autosel_state_dead)
         AutoSelectorStatus.STATE_COOLDOWN -> getString(R.string.autosel_state_cooldown)
         AutoSelectorStatus.STATE_SUSPECT -> getString(R.string.autosel_state_suspect)
+        AutoSelectorStatus.STATE_STALLED -> getString(R.string.test_stalls)
         else -> member.state
-    }
-
-    /** A stored URL-test result as the profile list shows it. */
-    private fun latencyText(latency: Int): String = when {
-        latency > 0 -> getString(R.string.autosel_ms, latency)
-        latency == ProxyEntity.LATENCY_CONNECT_ONLY -> getString(R.string.test_connect_ok)
-        latency == ProxyEntity.LATENCY_INCONCLUSIVE -> getString(R.string.test_unknown)
-        latency < 0 -> getString(R.string.unavailable)
-        else -> "-"
     }
 
     private fun onRowClick(row: Row) {
@@ -502,7 +493,7 @@ class AutoSelectorStatusActivity : ThemedActivity(), SagerConnection.Callback {
             profile.latency == 0 -> lines.add(getString(R.string.autosel_row_untested))
             else -> lines.add(
                 getString(
-                    R.string.autosel_row_tested, latencyText(profile.latency),
+                    R.string.autosel_row_tested, TestFormat.latency(this, profile.latency),
                     AutoSelectorTexts.ago(this, profile.latencyAt * 1000),
                 )
             )
@@ -576,14 +567,19 @@ class AutoSelectorStatusActivity : ThemedActivity(), SagerConnection.Callback {
             row.tier.isVisible = tier != null
             if (tier != null) row.tier.text = getString(R.string.autosel_tier_short, tier + 1)
             if (member != null) {
-                row.latency.text = if (member.averageMs > 0) getString(R.string.autosel_ms, member.averageMs) else stateText(member)
-                val latency = if (member.averageMs > 0) member.averageMs else if (member.isDead) -1 else 0
+                val latency = when {
+                    member.isStalled -> ProxyEntity.LATENCY_STALLED
+                    member.averageMs > 0 -> member.averageMs
+                    member.isDead -> -1
+                    else -> 0
+                }
+                row.latency.text = if (latency > 0) TestFormat.latency(this@AutoSelectorStatusActivity, latency) else stateText(member)
                 colorLatency(latencyColors.of(latency))
                 row.age.text = getString(R.string.autosel_last_ok_short, AutoSelectorTexts.ago(this@AutoSelectorStatusActivity, member.lastOkMs))
                 row.age.isVisible = true
             } else {
                 val latency = profile?.latency ?: 0
-                row.latency.text = latencyText(latency)
+                row.latency.text = if (latency == 0) "-" else TestFormat.latency(this@AutoSelectorStatusActivity, latency)
                 colorLatency(latencyColors.of(latency))
                 val at = profile?.latencyAt ?: 0L
                 row.age.text = AutoSelectorTexts.ago(this@AutoSelectorStatusActivity, at * 1000)

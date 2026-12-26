@@ -8,13 +8,17 @@ import io.nekohasekai.sagernet.outbound.Outbound
 import io.nekohasekai.sagernet.outbound.QtStrings
 import io.nekohasekai.sagernet.outbound.SecurityInfo
 import io.nekohasekai.sagernet.outbound.SecurityLevel
+import io.nekohasekai.sagernet.outbound.common.OUTBOUND_NETWORKS
+import io.nekohasekai.sagernet.outbound.common.importOutboundNetwork
 import io.nekohasekai.sagernet.outbound.json.JsonObject
-import io.nekohasekai.sagernet.outbound.link.Base64Strict
 import io.nekohasekai.sagernet.outbound.link.LinkBuilder
 import io.nekohasekai.sagernet.outbound.link.LinkParser
+import io.nekohasekai.sagernet.outbound.link.readLinkUdpOverTcp
+import io.nekohasekai.sagernet.outbound.link.readQueryFlag
 import io.nekohasekai.sagernet.validation.Issue
 import io.nekohasekai.sagernet.validation.ParseDiag
 import io.nekohasekai.sagernet.validation.Severity
+import io.nekohasekai.sagernet.validation.Validation
 import io.nekohasekai.sagernet.validation.addIssue
 import io.nekohasekai.sagernet.validation.vtr
 
@@ -38,6 +42,12 @@ class Socks : Outbound("socks") {
     /** With version 4: SOCKS4a, the server resolves host names (plain SOCKS4 makes the core resolve them). */
     @JvmField var socks4a: Boolean = false
     @JvmField var uot: Boolean = false
+
+    /** 1 or 2; 0 is the core's default, 2. */
+    @JvmField var uot_version: Int = 0
+
+    /** tcp or udp restricts the outbound to that network; empty carries both. */
+    @JvmField var network: String = ""
     /** Dial the default network's gateway (resolved by the core per dial) instead of [server]; port and auth stay. */
     @JvmField var useGateway: Boolean = false
 
@@ -64,20 +74,11 @@ class Socks : Outbound("socks") {
             if (url.scheme == "socks5") version = 5
             socks4a = url.scheme == "socks4a"
         }
-        if (url.password.isNotEmpty() || url.userName.isNotEmpty()) {
-            username = url.userName
-            password = url.password
-            // v2rayN base64-encodes "user:pass" into the username; a plain name like "user" is valid base64 too
-            if (password.isEmpty() && username.isNotEmpty()) {
-                val decoded = Base64Strict.decodeToString(username)
-                if (decoded.contains(':')) {
-                    username = QtStrings.substrBefore(decoded, ":")
-                    password = QtStrings.substrAfter(decoded, ":")
-                }
-            }
-        }
-        if (q.has("uot")) uot = q.valueFully("uot") == "true" || QtStrings.toInt(q.valueFully("uot")) > 0
-        if (q.has("gateway")) useGateway = q.valueFully("gateway") == "true" || QtStrings.toInt(q.valueFully("gateway")) > 0
+        val (linkUser, linkPassword) = url.base64UserInfoPair()
+        username = linkUser
+        password = linkPassword
+        uot = readLinkUdpOverTcp(q, uot)
+        useGateway = readQueryFlag(q, "gateway", useGateway)
         if (serverPort == 0) serverPort = 1080
         return server.isNotEmpty() || useGateway
     }
@@ -89,6 +90,7 @@ class Socks : Outbound("socks") {
         baseParseFromClash(proxy)
         username = proxy.string("username")
         password = proxy.string("password")
+        if (proxy.tcpOnly) network = "tcp"
         // mihomo wraps the connection in TLS; the core's SOCKS outbound has no TLS options
         if (proxy.bool("tls")) ParseDiag.error("tls", vtr(R.string.validation_clash_socks_tls))
         return true
@@ -104,9 +106,11 @@ class Socks : Outbound("socks") {
         if (obj.contains("uot")) uot = obj.bool("uot")
         if (obj.contains("use_gateway")) useGateway = obj.bool("use_gateway")
         if (obj.contains("udp_over_tcp")) {
-            if (obj.isBool("udp_over_tcp")) uot = obj.bool("udp_over_tcp")
-            if (obj.isObject("udp_over_tcp")) uot = obj.obj("udp_over_tcp").bool("enabled")
+            val (enabled, uotVersion) = importUdpOverTcp(obj["udp_over_tcp"], uot, uot_version)
+            uot = enabled
+            uot_version = uotVersion
         }
+        if (obj.contains("network")) network = importOutboundNetwork(obj["network"])
         return true
     }
 
@@ -132,7 +136,9 @@ class Socks : Outbound("socks") {
         if (username.isNotEmpty()) obj["username"] = username
         if (password.isNotEmpty()) obj["password"] = password
         if (version == 4) obj["version"] = if (socks4a) "4a" else "4"
-        if (uot) obj["uot"] = uot
+        if (uot_version != 0) exportUdpOverTcp(uot, uot_version)?.let { obj["udp_over_tcp"] = it }
+        else if (uot) obj["uot"] = uot
+        if (network.isNotEmpty()) obj["network"] = network
         if (useGateway) obj["use_gateway"] = true
         return obj
     }
@@ -152,7 +158,8 @@ class Socks : Outbound("socks") {
         if (username.isNotEmpty()) obj["username"] = username
         if (password.isNotEmpty()) obj["password"] = password
         if (version == 4) obj["version"] = if (socks4a) "4a" else "4"
-        if (uot) obj["udp_over_tcp"] = true
+        if (uot) obj["udp_over_tcp"] = buildUdpOverTcp(uot_version)
+        if (network.isNotEmpty()) obj["network"] = network
         if (useGateway) obj["use_gateway"] = true
         return BuildResult(obj)
     }
@@ -176,5 +183,6 @@ class Socks : Outbound("socks") {
         super.validate(issues, ctx)
         if (useGateway) issues.subList(start, issues.size).removeAll { it.field == "server" }
         issues.addIssue(Severity.Warning, "password", SocksChecks.socksAuth(version, username, password))
+        issues.addIssue(Severity.Error, "network", Validation.oneOf(network, OUTBOUND_NETWORKS), network)
     }
 }

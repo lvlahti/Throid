@@ -29,6 +29,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.lang.ref.WeakReference
 
 /**
  * The sign-in prompt of an OpenVPN/OpenConnect endpoint of the running profile (the desktop's DialogVpnAuth): the
@@ -51,6 +52,11 @@ class VpnAuthActivity : ThemedActivity(), SagerConnection.Callback {
 
         fun intent(context: Context, tag: String): Intent =
             Intent(context, VpnAuthActivity::class.java).putExtra(EXTRA_TAG, tag)
+
+        private var current = WeakReference<VpnAuthActivity>(null)
+
+        /** The endpoint of the open prompt, which may lie behind other screens. */
+        val openTag: String? get() = current.get()?.takeUnless { it.isFinishing }?.endpointTag
     }
 
     /** One answer slot: an OpenVPN answer key or a form field's submission key, and how to read it. */
@@ -83,6 +89,7 @@ class VpnAuthActivity : ThemedActivity(), SagerConnection.Callback {
         setContentView(binding.root)
         setFinishOnTouchOutside(false)
         endpointTag = intent.getStringExtra(EXTRA_TAG)
+        current = WeakReference(this)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -181,8 +188,8 @@ class VpnAuthActivity : ThemedActivity(), SagerConnection.Callback {
             VpnAuthState.KIND_CREDENTIALS -> {
                 val username = textField(ANSWER_USERNAME, getString(R.string.username), challenge.username, masked = false)
                 val password = textField(ANSWER_PASSWORD, getString(R.string.password), "", masked = true)
-                // The core packs the answer into SCRV1 next to the password; the message is its label.
-                textField(ANSWER_SECRET, challenge.message.ifEmpty { getString(R.string.vpn_auth_answer) }, "", !challenge.echo)
+                // Only a static challenge has a message: the label of the answer the core packs into SCRV1 next to the password.
+                if (challenge.message.isNotEmpty()) textField(ANSWER_SECRET, challenge.message, "", !challenge.echo)
                 text(binding.message, null)
                 (if (challenge.username.isEmpty()) username else password).requestFocus()
                 buttons(negative = cancel, positive = getString(R.string.vpn_auth_sign_in) to { submit(challenge) })

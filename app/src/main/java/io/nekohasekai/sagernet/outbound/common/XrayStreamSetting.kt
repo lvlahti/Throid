@@ -15,8 +15,13 @@ import io.nekohasekai.sagernet.outbound.json.JsonValues
 import io.nekohasekai.sagernet.outbound.json.jsonObjectOf
 import io.nekohasekai.sagernet.outbound.link.Hosts
 import io.nekohasekai.sagernet.outbound.link.LinkParser
-import io.nekohasekai.sagernet.outbound.link.LinkQuery
 import io.nekohasekai.sagernet.outbound.link.ParsedLink
+import io.nekohasekai.sagernet.outbound.link.isLinkFlagOn
+import io.nekohasekai.sagernet.outbound.link.linkSwitch
+import io.nekohasekai.sagernet.outbound.link.readLinkFinalmask
+import io.nekohasekai.sagernet.outbound.link.readLinkHeaders
+import io.nekohasekai.sagernet.outbound.link.readLinkSecurity
+import io.nekohasekai.sagernet.outbound.link.readQueryFlag
 import io.nekohasekai.sagernet.validation.CommonChecks
 import io.nekohasekai.sagernet.validation.Empty
 import io.nekohasekai.sagernet.validation.Issue
@@ -26,6 +31,9 @@ import io.nekohasekai.sagernet.validation.Validation
 import io.nekohasekai.sagernet.validation.acceptOptional
 import io.nekohasekai.sagernet.validation.addIssue
 import io.nekohasekai.sagernet.validation.jsonStringList
+import io.nekohasekai.sagernet.validation.keepOnImport
+import io.nekohasekai.sagernet.validation.readChecked
+import io.nekohasekai.sagernet.validation.readQueryChecked
 import io.nekohasekai.sagernet.validation.readQueryInt
 import io.nekohasekai.sagernet.validation.vtr
 import java.util.Locale
@@ -39,7 +47,6 @@ val xrayXDriveServices = listOf("google-drive", "s3", "template", "local")
 val xrayXhttpModes = listOf("auto", "packet-up", "stream-up", "stream-one")
 val xrayXhttpMetaPlacements = listOf("", "path", "cookie", "header", "query")
 val xrayXhttpUplinkDataPlacements = listOf("", "auto", "body", "cookie", "header")
-val xrayXhttpUplinkMethods = listOf("", "POST", "PUT", "PATCH", "GET")
 
 /** NormalizeXrayNetwork (xrayStreamSetting.cpp): the aliases Xray itself accepts (tcp, splithttp, websocket, mkcp), case-insensitively. */
 fun normalizeXrayNetwork(network: String): String = when (val lower = network.lowercase()) {
@@ -66,23 +73,23 @@ fun xrayLower(text: String): String {
     return out.toString()
 }
 
-enum class XrayLegProtection { Verified, Unverified, Plain }
+enum class XrayProtection { Verified, Unverified, Plain }
 
 // An object inside a local copy, with its path for messages ("" or ending in '.').
-private class XrayNode(@JvmField val obj: JsonObject, @JvmField val at: String)
+internal class XrayNode(@JvmField val obj: JsonObject, @JvmField val at: String)
 
-private fun xrayRoot(obj: JsonObject, at: String = ""): List<XrayNode> = listOf(XrayNode(obj, at))
+internal fun xrayRoot(obj: JsonObject, at: String = ""): List<XrayNode> = listOf(XrayNode(obj, at))
 
 // Every key Xray's case-folding decoder reads as name, in QJsonObject order.
-private fun xrayKeysNamed(o: JsonObject, name: String): List<String> = o.sortedKeys().filter { it.equals(name, ignoreCase = true) }
+internal fun xrayKeysNamed(o: JsonObject, name: String): List<String> = o.sortedKeys().filter { it.equals(name, ignoreCase = true) }
 
-private fun xrayRemoveNamed(o: JsonObject, name: String): Boolean {
+internal fun xrayRemoveNamed(o: JsonObject, name: String): Boolean {
     val keys = xrayKeysNamed(o, name)
     for (key in keys) o.remove(key)
     return keys.isNotEmpty()
 }
 
-private fun xrayUnset(value: Any?): Boolean = value == null || value === JsonNull
+internal fun xrayUnset(value: Any?): Boolean = value == null || value === JsonNull
 
 // dialerProxy names an outbound of the source config, and domainStrategy would outrank the core's resolver; Xray folds case.
 private fun xrayStripDialerKeys(sockopt: JsonObject): Boolean {
@@ -95,7 +102,7 @@ private fun xrayStripDialerKeys(sockopt: JsonObject): Boolean {
  * xrayStreamEditLive: Go merges every spelling of a pointer field, holders in turn, into one struct and a null
  * discards the earlier ones; those are dropped, any other non-object is skipped, and [edit] gets the rest in place.
  */
-private fun xrayEditLive(holders: List<XrayNode>, name: String, create: Boolean, edit: (List<XrayNode>) -> Unit) {
+internal fun xrayEditLive(holders: List<XrayNode>, name: String, create: Boolean, edit: (List<XrayNode>) -> Unit) {
     val spellings = ArrayList<Pair<XrayNode, String>>()
     for (holder in holders) for (key in xrayKeysNamed(holder.obj, name)) spellings.add(holder to key)
     var discarded = 0
@@ -111,7 +118,7 @@ private fun xrayEditLive(holders: List<XrayNode>, name: String, create: Boolean,
 }
 
 /** xrayStreamLast: the value Go keeps across spellings (a null resets only a pointer field) and its path; null when unset. */
-private fun xrayLast(nodes: List<XrayNode>, name: String, pointer: Boolean): Pair<Any?, String?> {
+internal fun xrayLast(nodes: List<XrayNode>, name: String, pointer: Boolean): Pair<Any?, String?> {
     var result: Any? = null
     var at: String? = null
     for (node in nodes) {
@@ -206,36 +213,39 @@ fun xrayDownloadLeg(outbound: JsonObject): List<JsonObject> {
     return leg
 }
 
-/** XrayDownloadLegProtection: how Xray protects a download leg made of these spellings, and the server it dials. */
-fun xrayDownloadLegProtection(leg: List<JsonObject>): Pair<XrayLegProtection, String> {
-    val nodes = leg.map { XrayNode(it.copy(), "") }
-    val server = xrayLast(nodes, "address", true).first as? String ?: ""
+/** XrayStreamProtection: how Xray protects a stream, an outbound's own or its download leg, made of these spellings. */
+fun xrayStreamProtection(stream: List<JsonObject>): XrayProtection {
+    val nodes = stream.map { XrayNode(it.copy(), "") }
     val security = xrayLower(xrayLast(nodes, "security", false).first as? String ?: "")
-    if (security == "reality") return XrayLegProtection.Verified to server
-    if (security != "tls") return XrayLegProtection.Plain to server
+    if (security == "reality") return XrayProtection.Verified
+    if (security != "tls") return XrayProtection.Plain
     var insecure = false
     var pinned = false
     xrayEditLive(nodes, "tlsSettings", false) { tls ->
         insecure = xrayLast(tls, "allowInsecure", false).first as? Boolean ?: false
-        // Xray verifies against a pin or the names it is given even with allowInsecure; it splits both on commas and skips blanks.
-        for (name in listOf("pinnedPeerCertSha256", "verifyPeerCertByName")) {
-            val entries = (xrayLast(tls, name, false).first as? String ?: "").split(',')
-            pinned = pinned || entries.any { it.trim().isNotEmpty() }
-        }
+        pinned = xrayTlsPinsPeer(
+            xrayLast(tls, "pinnedPeerCertSha256", false).first as? String ?: "",
+            xrayLast(tls, "verifyPeerCertByName", false).first as? String ?: "",
+        )
     }
-    return (if (insecure && !pinned) XrayLegProtection.Unverified else XrayLegProtection.Verified) to server
+    return if (insecure && !pinned) XrayProtection.Unverified else XrayProtection.Verified
 }
+
+/** XrayTlsPinsPeer: Xray checks the peer against a pin or these names even with allowInsecure; it splits both on commas and skips blanks. */
+fun xrayTlsPinsPeer(pinnedPeerCertSha256: String, verifyPeerCertByName: String): Boolean =
+    listOf(pinnedPeerCertSha256, verifyPeerCertByName).any { list -> list.split(',').any { it.trim().isNotEmpty() } }
 
 /** WithXrayDownloadLeg (Outbound.cpp): a download leg weaker than the main stream, to a public server, weakens the profile. */
 fun withXrayDownloadLeg(info: SecurityInfo, host: String, leg: List<JsonObject>): SecurityInfo {
     if (leg.isEmpty() || info.level == SecurityLevel.Unknown) return info
-    val (protection, server) = xrayDownloadLegProtection(leg)
-    if (protection == XrayLegProtection.Verified || Hosts.isPrivateHost(server)) return info
-    val level = if (protection == XrayLegProtection.Plain) SecurityLevel.None else SecurityLevel.Weak
+    val protection = xrayStreamProtection(leg)
+    val server = xrayLast(leg.map { XrayNode(it, "") }, "address", true).first as? String ?: ""
+    if (protection == XrayProtection.Verified || Hosts.isPrivateHost(server)) return info
+    val level = if (protection == XrayProtection.Plain) SecurityLevel.None else SecurityLevel.Weak
     // A label that already counts gives way only to a weaker leg.
     if (info.isDangerous && !Hosts.isPrivateHost(host) && info.level <= level) return info
     return info.copy(
-        label = if (protection == XrayLegProtection.Plain) "Raw download" else "Insecure TLS download",
+        label = if (protection == XrayProtection.Plain) "Raw download" else "Insecure TLS download",
         level = level,
         caVerified = false,
         publicLeg = true,
@@ -265,20 +275,6 @@ fun xrayDialerProxyTags(outbound: JsonObject): List<String> {
         if (xrayDialsXhttp(streams)) xrayEditDownloadLeg(streams, ::collect)
     }
     return tags
-}
-
-/** BindXrayDownloadLeg: binds the XHTTP download leg of an Xray outbound to [iface] unless it names an interface of its own. */
-fun bindXrayDownloadLeg(outbound: JsonObject, iface: String) {
-    if (iface.isEmpty()) return
-    xrayEditLive(xrayRoot(outbound), "streamSettings", false) { streams ->
-        xrayEditDownloadLeg(streams) { leg ->
-            var pinned = false
-            xrayEditLive(leg, "sockopt", false) { sockopts ->
-                pinned = (xrayLast(sockopts, "interface", false).first as? String ?: "").isNotEmpty()
-            }
-            if (!pinned) xraySetSockopt(leg, "interface", iface)
-        }
-    }
 }
 
 /** StripXrayDialerState: removes dialerProxy and domainStrategy from every sockopt spelling of a stream object; true when any went. */
@@ -341,7 +337,7 @@ private fun xrayStreamRange(text: String): Pair<Long, Long>? {
 // Xray transport/internet/tls/tls.go: PresetFingerprints, ModernFingerprints and OtherFingerprints, matched lower-cased.
 private val XRAY_STREAM_FINGERPRINTS = setOf(
     "chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq", "random", "randomized", "randomizednoalpn", "unsafe",
-    "hellofirefox_120", "hellofirefox_148", "hellochrome_120", "hellochrome_131", "hellochrome_133", "helloios_13",
+    "hellofirefox_120", "hellofirefox_148", "hellochrome_120", "hellochrome_131", "hellochrome_133", "hellochrome_155", "helloios_13",
     "helloios_14", "helloedge_106", "hellosafari_26_3", "hello360_11_0", "helloqq_11_1",
     "hellogolang", "hellorandomized", "hellorandomizedalpn", "hellorandomizednoalpn", "hellofirefox_auto",
     "hellofirefox_55", "hellofirefox_56", "hellofirefox_63", "hellofirefox_65", "hellofirefox_99", "hellofirefox_102",
@@ -371,16 +367,6 @@ private fun xrayKnownFingerprint(raw: String, reality: Boolean, field: String): 
     return if (acceptOptional(field, XrayChecks.xrayFingerprint(fingerprint, reality), fingerprint)) fingerprint else ""
 }
 
-// Links carry headers as name|value|name|value.
-private fun xrayLinkHeaders(q: LinkQuery): MutableList<String> {
-    val raw = q.valueFully("headers")
-    if (raw.isEmpty()) return ArrayList()
-    val headers = QtStrings.split(raw, "|")
-    if (headers.size % 2 == 0) return headers
-    ParseDiag.warn("headers", vtr(R.string.validation_xray_headers_pairs))
-    return ArrayList()
-}
-
 private fun xrayWarnUnparsableExtra(value: String) {
     val trimmed = value.trim()
     if (trimmed.isEmpty() || JsonInput.parseObjectOrNull(trimmed)?.isEmpty() == true) return
@@ -397,11 +383,11 @@ private inline fun <T> unreported(read: () -> T): T {
     }
 }
 
-private fun xrayValue(obj: JsonObject, name: String, pointer: Boolean): Any? = xrayLast(xrayRoot(obj), name, pointer).first
+internal fun xrayValue(obj: JsonObject, name: String, pointer: Boolean): Any? = xrayLast(xrayRoot(obj), name, pointer).first
 
 private fun xrayArrayOf(items: List<Any>): JsonArray = JsonArray().also { array -> items.forEach { array.add(it) } }
 
-private fun xrayMaskType(mask: Any?): String = xrayLower(xrayValue(mask as? JsonObject ?: JsonObject(), "type", false) as? String ?: "")
+internal fun xrayMaskType(mask: Any?): String = xrayLower(xrayValue(mask as? JsonObject ?: JsonObject(), "type", false) as? String ?: "")
 
 // Go reads a mask's keys case-insensitively, and LoadWithID lower-cases its type.
 private fun xrayCanonicalMask(mask: JsonObject): Boolean {
@@ -568,11 +554,39 @@ private fun xrayXdnsNames(settings: JsonObject): List<String> {
     return names
 }
 
+private val XRAY_XDNS_DOMAIN_KEYS = setOf("names", "lenlimit", "labellimit", "types", "edns0", "alphabet")
+
+// Xray lower-cases it, then takes 32 distinct letters or digits as the base32 alphabet of its queries; empty is the default.
+private fun xrayXdnsAlphabet(alphabet: String): Boolean {
+    val lower = xrayLower(alphabet)
+    if (lower.isEmpty()) return true
+    if (lower.length != 32) return false
+    return lower.withIndex().all { (i, c) -> (c in 'a'..'z' || c in '0'..'9') && lower.indexOf(c) == i }
+}
+
 private fun xrayXdnsIssues(issues: MutableList<Issue>, at: String, mask: JsonObject, resolversReplaced: Boolean) {
     val (settingsValue, settingsAt) = xrayLast(xrayRoot(mask, at), "settings", true)
     val settings = settingsValue as? JsonObject ?: JsonObject()
     val base = (settingsAt ?: (at + "settings")) + "."
     if (xrayXdnsNames(settings).isEmpty()) issues.addIssue(Severity.Error, base + "domains", vtr(R.string.validation_xray_xdns_domains))
+    val domains = xrayValue(settings, "domains", true) as? JsonArray ?: JsonArray()
+    for ((i, entry) in domains.withIndex()) {
+        val domain = entry as? JsonObject ?: JsonObject()
+        val domainAt = "${base}domains[$i]."
+        for (key in domain.sortedKeys()) {
+            if (xrayLower(key) in XRAY_XDNS_DOMAIN_KEYS) continue
+            issues.addIssue(Severity.Warning, domainAt + key, vtr(R.string.validation_xray_xdns_domain_key_unknown), key)
+        }
+        val (alphabet, alphabetPath) = xrayLast(xrayRoot(domain, domainAt), "alphabet", false)
+        // Xray checks the letters only for each name it builds, but cannot decode an alphabet that is no string at all.
+        val named = (xrayValue(domain, "names", true) as? JsonArray)?.isNotEmpty() == true
+        if (alphabet != null && (alphabet !is String || (named && !xrayXdnsAlphabet(alphabet)))) {
+            issues.addIssue(
+                Severity.Error, alphabetPath ?: (domainAt + "alphabet"), vtr(R.string.validation_xray_xdns_alphabet),
+                JsonValues.variantToString(alphabet),
+            )
+        }
+    }
     var resolved = false
     val resolvers = xrayValue(settings, "resolvers", true) as? JsonArray ?: JsonArray()
     for ((i, entry) in resolvers.withIndex()) {
@@ -589,6 +603,11 @@ private fun xrayXdnsIssues(issues: MutableList<Issue>, at: String, mask: JsonObj
                 issues.addIssue(Severity.Error, resolverAt + "addrs", vtr(R.string.validation_xray_xdns_resolver_scheme), text)
             }
         }
+        // Xray refuses it on every resolver, not only those it dials over h3.
+        val quic = xrayValue(resolver, "quicConfig", true) as? JsonObject ?: JsonObject()
+        if (xrayLower(xrayValue(quic, "congestion", false) as? String ?: "") == "brutal") {
+            issues.addIssue(Severity.Error, resolverAt + "quicConfig.congestion", vtr(R.string.validation_xray_brutal_hysteria_only))
+        }
         if (!doh) continue
         val tls = xrayValue(resolver, "tlsConfig", true) as? JsonObject
         if (tls == null) {
@@ -597,13 +616,7 @@ private fun xrayXdnsIssues(issues: MutableList<Issue>, at: String, mask: JsonObj
         }
         val alpn = xrayValue(tls, "alpn", true)
         val h3 = if (alpn is String) alpn == "h3" else alpn is JsonArray && alpn == JsonArray.of("h3")
-        if (h3) {
-            val quic = xrayValue(resolver, "quicConfig", true) as? JsonObject ?: JsonObject()
-            if (xrayLower(xrayValue(quic, "congestion", false) as? String ?: "") == "brutal") {
-                issues.addIssue(Severity.Error, resolverAt + "quicConfig.congestion", vtr(R.string.validation_xray_xdns_h3_brutal))
-            }
-            continue
-        }
+        if (h3) continue
         fun text(name: String) = (xrayValue(tls, name, false) as? String ?: "").trim()
         if (text("serverName").isEmpty() && text("pinnedPeerCertSha256").isEmpty() && text("verifyPeerCertByName").isEmpty() &&
             xrayValue(tls, "allowInsecure", false) != true
@@ -900,12 +913,14 @@ object XrayChecks {
     fun xrayMetaPlacement(placement: String): String = Validation.oneOf(placement, xrayXhttpMetaPlacements)
 
     @JvmStatic
-    fun xrayUplinkDataPlacement(placement: String, mode: String): String {
-        Validation.oneOf(placement, xrayXhttpUplinkDataPlacements).let { if (it.isNotEmpty()) return it }
+    fun xrayUplinkDataPlacement(placement: String): String = Validation.oneOf(placement, xrayXhttpUplinkDataPlacements)
+
+    @JvmStatic
+    fun xrayUplinkDataMode(placement: String, mode: String): String {
         val t = placement.trim()
         // Literally packet-up: Xray checks before it resolves auto.
-        if ((t == "cookie" || t == "header") && mode.trim() != "packet-up") return vtr(R.string.validation_xray_uplink_placement_mode)
-        return ""
+        if ((t != "cookie" && t != "header") || mode.trim() == "packet-up") return ""
+        return vtr(R.string.validation_xray_uplink_placement_mode)
     }
 
     @JvmStatic
@@ -1126,7 +1141,7 @@ private fun xrayStrictUrlText(text: String): Boolean {
 
 private fun Char.isHexAscii(): Boolean = this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'
 
-/** xrayTLS (xrayStreamSetting.h, xrayStreamSetting.cpp). No insecure flag is modelled. */
+/** xrayTLS (xrayStreamSetting.h, xrayStreamSetting.cpp). */
 class XrayTls {
     @JvmField var serverName: String = ""
     @JvmField var pinnedPeerCertSha256: String = ""
@@ -1139,8 +1154,8 @@ class XrayTls {
     @JvmField var echConfigList: String = ""
     /** Only stored; the global xray_use_system_ca also turns it on at build time ([useXraySystemCA]). */
     @JvmField var useSystemCA: Boolean = false
-
-    fun parseFromLink(link: String): Boolean = parseFromLink(LinkParser.parse(link))
+    /** Throne's Xray fork still skips the CA check for it; the global skip_cert also turns it on at build time. */
+    @JvmField var allowInsecure: Boolean = false
 
     /** xrayTLS::ParseFromLink. */
     fun parseFromLink(url: ParsedLink): Boolean {
@@ -1155,14 +1170,25 @@ class XrayTls {
         if (q.has("alpn")) alpn = QtStrings.splitList(q.valueFully("alpn"))
         if (q.has("fp")) fingerprint = xrayKnownFingerprint(q.valueFully("fp"), false, "fp")
         if (q.has("cs")) cipherSuites = splitCipherSuites(q.valueFully("cs")).joinToString(":")
-        if (q.has("ech")) echConfigList = QtStrings.trimmed(q.valueFully("ech"))
+        val ech = QtStrings.trimmed(q.valueFully("ech"))
+        when (linkSwitch(ech)) {
+            null -> echConfigList = ech
+            true -> ParseDiag.warn("ech", vtr(R.string.validation_xray_ech_link_on), ech)
+            false -> {}
+        }
+        for (key in listOf("allowInsecure", "allow_insecure", "insecure")) allowInsecure = readQueryFlag(q, key, allowInsecure)
+        for (key in listOf("tls_client_certificate", "tls_client_certificate_path")) {
+            if (q.value(key).isNotEmpty()) warnClientCertificate(key)
+        }
         return true
     }
+
+    private fun warnClientCertificate(field: String) = ParseDiag.warn(field, vtr(R.string.validation_xray_client_cert))
 
     /** xrayTLS::ParseFromJson: also the DB loader, so only an import normalises or drops values. */
     fun parseFromJson(obj: JsonObject): Boolean {
         if (obj.isEmpty()) return false
-        if (obj.contains("serverName")) serverName = obj.string("serverName")
+        if (obj.contains("serverName")) serverName = QtStrings.trimmed(obj.string("serverName"))
         if (obj.contains("pinnedPeerCertSha256")) pinnedPeerCertSha256 = obj.string("pinnedPeerCertSha256")
         if (obj.contains("verifyPeerCertByName")) verifyPeerCertByName = obj.string("verifyPeerCertByName")
         val importing = ParseDiag.active()
@@ -1178,12 +1204,13 @@ class XrayTls {
         if (obj.contains("cipherSuites")) cipherSuites = obj.string("cipherSuites")
         if (obj.contains("echConfigList")) echConfigList = obj.string("echConfigList")
         if (obj.contains("useSystemCA")) useSystemCA = obj.bool("useSystemCA")
+        if (obj.contains("allowInsecure")) allowInsecure = obj.bool("allowInsecure")
         return true
     }
 
     /** xrayTLS::ParseFromClash. */
     fun parseFromClash(proxy: ClashProxy): Boolean {
-        serverName = proxy.string("servername").ifEmpty { proxy.string("sni") }.ifEmpty { proxy.string("server") }
+        serverName = clashTlsName(proxy, proxy.network)
         for (item in proxy.strings("alpn")) {
             val protocol = item.trim()
             if (protocol.isNotEmpty()) alpn.add(protocol)
@@ -1198,19 +1225,26 @@ class XrayTls {
         } else if (clientFingerprint.isNotEmpty()) {
             fingerprint = xrayKnownFingerprint(clientFingerprint, false, "client-fingerprint")
         }
+        allowInsecure = proxy.bool("skip-cert-verify")
+        // mihomo checks the certificate against this name in place of the SNI, as vcn does.
+        val name = proxy.string("name-cert-verify").trim()
+        if (name.isNotEmpty()) verifyPeerCertByName = name
+        echConfigList = clashEchConfigList(proxy.obj("ech-opts"), "ech-opts.config", true)
+        if (proxy.string("certificate").isNotBlank() || proxy.string("private-key").isNotBlank()) warnClientCertificate("certificate")
         return true
     }
 
-    /** xrayTLS::ExportToLink: sni is always written. */
+    /** xrayTLS::ExportToLink. */
     fun exportToLink(): List<Pair<String, String>> {
         val q = ArrayList<Pair<String, String>>()
-        q.add("sni" to serverName)
+        if (serverName.isNotEmpty()) q.add("sni" to serverName)
         if (pinnedPeerCertSha256.isNotEmpty()) q.add("pcs" to pinnedPeerCertSha256)
         if (verifyPeerCertByName.isNotEmpty()) q.add("vcn" to verifyPeerCertByName)
         if (alpn.isNotEmpty()) q.add("alpn" to alpn.joinToString(","))
         if (fingerprint.isNotEmpty()) q.add("fp" to fingerprint)
         if (cipherSuites.isNotEmpty()) q.add("cs" to cipherSuites)
         if (echConfigList.isNotEmpty()) q.add("ech" to echConfigList)
+        if (allowInsecure) q.add("allowInsecure" to "1")
         return q
     }
 
@@ -1225,6 +1259,7 @@ class XrayTls {
         if (cipherSuites.isNotEmpty()) obj["cipherSuites"] = cipherSuites
         if (echConfigList.isNotEmpty()) obj["echConfigList"] = echConfigList
         if (useSystemCA) obj["useSystemCA"] = true
+        if (allowInsecure) obj["allowInsecure"] = true
         return obj
     }
 
@@ -1232,8 +1267,19 @@ class XrayTls {
     fun build(ctx: BuildContext): JsonObject {
         val obj = exportToJson()
         if (fingerprint.isEmpty() && ctx.utlsFingerprint.isNotEmpty()) obj["fingerprint"] = ctx.utlsFingerprint
+        if (ctx.skipCert) obj["allowInsecure"] = true
         return obj
     }
+}
+
+// mihomo's ech-opts.config is the base64 list Xray takes; without one mihomo looks it up through its own resolver.
+private fun clashEchConfigList(opts: ClashProxy, field: String, report: Boolean): String {
+    if (!opts.bool("enable")) return ""
+    val config = opts.string("config").replace("\r", "").replace("\n", "").trim()
+    val message = if (config.isEmpty()) vtr(R.string.validation_xray_clash_ech_config) else Validation.base64(config)
+    if (message.isEmpty()) return config
+    if (report) ParseDiag.error(field, message, config)
+    return ""
 }
 
 /** xrayReality (xrayStreamSetting.h, xrayStreamSetting.cpp). `password` is the public key. */
@@ -1246,21 +1292,16 @@ class XrayReality {
     /** The server's ML-DSA-65 public key ("pqv" in links), which signs the REALITY certificate. */
     @JvmField var mldsa65Verify: String = ""
 
-    fun parseFromLink(link: String): Boolean = parseFromLink(LinkParser.parse(link))
-
     /** xrayReality::ParseFromLink. */
     fun parseFromLink(url: ParsedLink): Boolean {
         if (!url.isValid) return false
         val q = url.query
         if (q.has("sni")) serverName = QtStrings.trimmed(q.valueFully("sni"))
         if (q.has("peer")) serverName = QtStrings.trimmed(q.valueFully("peer"))
-        if (q.has("pbk")) password = importRealityPublicKey(q.valueFully("pbk"), "pbk")
+        if (q.has("pbk")) password = importRealityPublicKey(q.valueFully("pbk"))
         if (q.has("fp")) fingerprint = xrayKnownFingerprint(q.valueFully("fp"), true, "fp")
         if (q.has("sid")) shortId = QtStrings.trimmed(q.valueFully("sid"))
-        if (q.has("spx")) {
-            val value = q.valueFully("spx")
-            if (acceptOptional("spx", XrayChecks.xraySpiderX(value), value)) spiderX = value
-        }
+        spiderX = readQueryChecked(q, "spx", spiderX, XrayChecks::xraySpiderX)
         if (q.has("pqv")) mldsa65Verify = QtStrings.trimmed(q.valueFully("pqv"))
         return true
     }
@@ -1268,7 +1309,7 @@ class XrayReality {
     /** xrayReality::ParseFromJson: also the DB loader, so only an import drops or reports values. */
     fun parseFromJson(obj: JsonObject): Boolean {
         if (obj.isEmpty()) return false
-        if (obj.contains("serverName")) serverName = obj.string("serverName")
+        if (obj.contains("serverName")) serverName = QtStrings.trimmed(obj.string("serverName"))
         if (obj.contains("fingerprint")) {
             val value = obj.string("fingerprint")
             fingerprint = if (ParseDiag.active()) xrayKnownFingerprint(value, true, "realitySettings.fingerprint") else value
@@ -1277,20 +1318,17 @@ class XrayReality {
         if (obj.contains("password") || obj.contains("publicKey")) {
             val field = if (obj.string("password").trim().isEmpty()) "publicKey" else "password"
             val key = obj.string(field)
-            password = if (ParseDiag.active()) importRealityPublicKey(key, "realitySettings.$field") else key.trim()
+            password = if (ParseDiag.active()) importRealityPublicKey(key) else key.trim()
         }
         if (obj.contains("shortId")) shortId = obj.string("shortId").trim()
-        if (obj.contains("spiderX")) {
-            val value = obj.string("spiderX")
-            if (!ParseDiag.active() || acceptOptional("realitySettings.spiderX", XrayChecks.xraySpiderX(value), value)) spiderX = value
-        }
+        spiderX = readChecked(obj, "spiderX", spiderX, "realitySettings.", XrayChecks::xraySpiderX)
         if (obj.contains("mldsa65Verify")) mldsa65Verify = obj.string("mldsa65Verify").trim()
         return true
     }
 
     /** xrayReality::ParseFromClash. */
     fun parseFromClash(proxy: ClashProxy): Boolean {
-        serverName = proxy.string("servername").ifEmpty { proxy.string("sni") }.ifEmpty { proxy.string("server") }
+        serverName = clashTlsName(proxy, proxy.network)
         // REALITY needs uTLS, so mihomo's "none" leaves Xray's default.
         val clientFingerprint = proxy.string("client-fingerprint")
         if (clientFingerprint.isNotEmpty() && !isClashNoFingerprint(clientFingerprint)) {
@@ -1298,7 +1336,7 @@ class XrayReality {
         }
         val opts = proxy.obj("reality-opts")
         val publicKey = opts.string("public-key")
-        if (publicKey.isNotEmpty()) password = importRealityPublicKey(publicKey, "reality-opts.public-key")
+        if (publicKey.isNotEmpty()) password = importRealityPublicKey(publicKey)
         val id = opts.string("short-id")
         if (id.isNotEmpty()) shortId = id.trim()
         return true
@@ -1307,7 +1345,7 @@ class XrayReality {
     /** xrayReality::ExportToLink. */
     fun exportToLink(): List<Pair<String, String>> {
         val q = ArrayList<Pair<String, String>>()
-        q.add("sni" to serverName)
+        if (serverName.isNotEmpty()) q.add("sni" to serverName)
         if (fingerprint.isNotEmpty()) q.add("fp" to fingerprint)
         if (password.isNotEmpty()) q.add("pbk" to password)
         if (shortId.isNotEmpty()) q.add("sid" to shortId)
@@ -1337,66 +1375,81 @@ class XrayReality {
     }
 }
 
-/** xrayXHTTP (xrayStreamSetting.h, xrayStreamSetting.cpp). Unknown `extra`/`xmux` keys survive in rawExtra/rawXmux. */
+/** xrayXHTTP (xrayStreamSetting.h, xrayStreamSetting.cpp). */
 class XrayXhttp {
     @JvmField var host: String = ""
     @JvmField var path: String = ""
     @JvmField var mode: String = "auto"
-    @JvmField var rawExtra: JsonObject = JsonObject()
     @JvmField var headers: MutableList<String> = ArrayList()
-    @JvmField var xPaddingBytes: String = ""
-    @JvmField var xPaddingObfsMode: Boolean = false
-    @JvmField var xPaddingKey: String = ""
-    @JvmField var xPaddingHeader: String = ""
-    @JvmField var xPaddingPlacement: String = ""
-    @JvmField var xPaddingMethod: String = ""
-    @JvmField var uplinkHTTPMethod: String = ""
-    @JvmField var sessionIDPlacement: String = ""
-    @JvmField var sessionIDKey: String = ""
-    @JvmField var sessionIDTable: String = ""
-    @JvmField var sessionIDLength: String = ""
-    @JvmField var seqPlacement: String = ""
-    @JvmField var seqKey: String = ""
-    @JvmField var uplinkDataPlacement: String = ""
-    @JvmField var uplinkDataKey: String = ""
-    @JvmField var uplinkChunkSize: String = ""
-    @JvmField var noGRPCHeader: Boolean = false
-    @JvmField var noSSEHeader: Boolean = false
-    @JvmField var scMaxEachPostBytes: String = ""
-    @JvmField var scMinPostsIntervalMs: String = ""
-    @JvmField var scMaxBufferedPosts: Long = 0
-    @JvmField var scStreamUpServerSecs: String = ""
-    @JvmField var serverMaxHeaderBytes: Int = 0
-    @JvmField var rawXmux: JsonObject = JsonObject()
-    @JvmField var maxConcurrency: String = ""
-    @JvmField var maxConnections: String = ""
-    @JvmField var cMaxReuseTimes: String = ""
-    @JvmField var hMaxRequestTimes: String = ""
-    @JvmField var hMaxReusableSecs: String = ""
-    @JvmField var hKeepAlivePeriod: Long = 0
-    @JvmField var downloadSettings: String = ""
+
+    /** The extra object in Xray's spelling, minus [headers]; downloadSettings stays in stream-one mode too. */
+    @JvmField var extra: JsonObject = JsonObject()
+
+    private enum class Kind { Text, Range, Flag, Int32, Int64 }
+
+    /**
+     * XHTTPKey (xrayStreamSetting.cpp): a setting of [extra], "xmux." marking one of its xmux object. [check] is the rule
+     * an import drops a bad value for, [link] the key some links write it under, outside extra.
+     */
+    private class Key(val name: String, val kind: Kind, val check: ((String) -> String)? = null, val link: String? = null)
 
     companion object {
-        /** knownXHTTPExtraKeys (xrayStreamSetting.cpp). */
-        private val KNOWN_EXTRA_KEYS = setOf(
-            "headers", "xPaddingBytes", "xPaddingObfsMode", "xPaddingKey", "xPaddingHeader", "xPaddingPlacement",
-            "xPaddingMethod", "uplinkHTTPMethod", "sessionPlacement", "sessionKey", "sessionIDPlacement", "sessionIDKey",
-            "sessionIDTable", "sessionIDLength", "seqPlacement", "seqKey", "uplinkDataPlacement", "uplinkDataKey",
-            "uplinkChunkSize", "noGRPCHeader", "noSSEHeader", "scMaxEachPostBytes", "scMinPostsIntervalMs",
-            "scMaxBufferedPosts", "scStreamUpServerSecs", "serverMaxHeaderBytes", "xmux", "downloadSettings",
+        private const val XMUX = "xmux."
+
+        /** kXHTTPKeys (xrayStreamSetting.cpp). */
+        private val KEYS = listOf(
+            Key("xPaddingBytes", Kind.Range, XrayChecks::xrayXPaddingBytes, "x_padding_bytes"),
+            Key("xPaddingObfsMode", Kind.Flag),
+            Key("xPaddingKey", Kind.Text),
+            Key("xPaddingHeader", Kind.Text),
+            Key("xPaddingPlacement", Kind.Text, XrayChecks::xrayPaddingPlacement),
+            Key("xPaddingMethod", Kind.Text, XrayChecks::xrayPaddingMethod),
+            Key("uplinkHTTPMethod", Kind.Text),
+            Key("sessionIDPlacement", Kind.Text, XrayChecks::xrayMetaPlacement),
+            Key("sessionIDKey", Kind.Text),
+            Key("sessionIDTable", Kind.Text),
+            Key("sessionIDLength", Kind.Range, XrayChecks::xrayInt32Range),
+            Key("seqPlacement", Kind.Text, XrayChecks::xrayMetaPlacement),
+            Key("seqKey", Kind.Text),
+            Key("uplinkDataPlacement", Kind.Text, XrayChecks::xrayUplinkDataPlacement),
+            Key("uplinkDataKey", Kind.Text),
+            Key("uplinkChunkSize", Kind.Range, XrayChecks::xrayInt32Range),
+            Key("noGRPCHeader", Kind.Flag, link = "no_grpc_header"),
+            Key("noSSEHeader", Kind.Flag),
+            // Xray holds it to the xPaddingBytes rule: 0 for its default, else both bounds above 0.
+            Key("scMaxEachPostBytes", Kind.Range, XrayChecks::xrayXPaddingBytes, "sc_max_each_post_bytes"),
+            Key("scMinPostsIntervalMs", Kind.Range, XrayChecks::xrayInt32Range, "sc_min_posts_interval_ms"),
+            Key("scMaxBufferedPosts", Kind.Int64),
+            Key("scStreamUpServerSecs", Kind.Range, XrayChecks::xrayInt32Range),
+            Key("serverMaxHeaderBytes", Kind.Int32),
+            Key("xmux.maxConcurrency", Kind.Range, XrayChecks::xrayInt32Range, "max_concurrency"),
+            Key("xmux.maxConnections", Kind.Range, XrayChecks::xrayInt32Range, "max_connections"),
+            Key("xmux.cMaxReuseTimes", Kind.Range, XrayChecks::xrayInt32Range, "max_reuse_times"),
+            Key("xmux.hMaxRequestTimes", Kind.Range, XrayChecks::xrayInt32Range, "max_request_times"),
+            Key("xmux.hMaxReusableSecs", Kind.Range, XrayChecks::xrayInt32Range, "max_reusable_secs"),
+            Key("xmux.hKeepAlivePeriod", Kind.Int64, link = "keep_alive_period"),
         )
 
-        /** knownXHTTPXmuxKeys (xrayStreamSetting.cpp). */
-        private val KNOWN_XMUX_KEYS = setOf(
-            "maxConcurrency", "maxConnections", "cMaxReuseTimes", "hMaxRequestTimes", "hMaxReusableSecs", "hKeepAlivePeriod",
-        )
+        private val XMUX_NAMES = KEYS.filter { it.name.startsWith(XMUX) }.map { it.name.removePrefix(XMUX) }.associateBy(::foldKey)
+        private val EXTRA_NAMES = (
+            KEYS.map { it.name }.filterNot { it.startsWith(XMUX) } +
+                listOf("headers", "xmux", "downloadSettings", "sessionPlacement", "sessionKey")
+            ).associateBy(::foldKey)
 
-        private val EXTRA_KEY_FOLDS = KNOWN_EXTRA_KEYS.associateBy(::foldKey)
-        private val XMUX_KEY_FOLDS = KNOWN_XMUX_KEYS.associateBy(::foldKey)
+        private fun value(extra: JsonObject, name: String): Any? =
+            if (name.startsWith(XMUX)) extra.obj("xmux")[name.removePrefix(XMUX)] else extra[name]
 
-        /** foldXHTTPKey (xrayStreamSetting.cpp). */
+        /** rangeText (xrayStreamSetting.cpp): Xray reads a range as "a-b" or a number; sing-box forks also write {"from": a, "to": b}. */
+        private fun rangeText(value: Any?): String {
+            if (value !is JsonObject) return JsonValues.variantToString(value)
+            val from = value.variantString("from")
+            val to = value.variantString("to")
+            return if (from.isEmpty() || to.isEmpty() || from == to) from.ifEmpty { to } else "$from-$to"
+        }
+
+        /** foldXHTTPKey (xrayStreamSetting.cpp). Through the upper case, as Go also takes the long s for an s. */
         private fun foldKey(key: String): String = buildString {
-            for (c in key) if (c != '_' && c != '-') append(c.lowercaseChar())
+            for (c in key) if (c != '_' && c != '-') append(c.uppercaseChar().lowercaseChar())
         }
 
         /**
@@ -1420,21 +1473,48 @@ class XrayXhttp {
             return result
         }
 
-        /** parseRange (xrayStreamSetting.cpp): Xray reads a range as "a-b" or a number; sing-box forks also write {"from": a, "to": b}. */
-        private fun JsonObject.range(key: String): String {
-            if (!isObject(key)) return variantString(key)
-            val value = obj(key)
-            val from = value.variantString("from")
-            val to = value.variantString("to")
-            return if (from.isEmpty() || to.isEmpty() || from == to) from.ifEmpty { to } else "$from-$to"
+        /** CanonicalXHTTPExtra (xrayStreamSetting.cpp). */
+        private fun canonicalExtra(extra: JsonObject): JsonObject {
+            val obj = canonicalKeys(extra, EXTRA_NAMES)
+            // Names from before Xray 26.6.22; the current one wins.
+            for ((legacy, name) in listOf("sessionPlacement" to "sessionIDPlacement", "sessionKey" to "sessionIDKey")) {
+                val value = obj.remove(legacy) ?: continue
+                if (!obj.contains(name)) obj[name] = value
+            }
+            if (obj.isObject("xmux")) obj["xmux"] = canonicalKeys(obj.obj("xmux"), XMUX_NAMES)
+            return obj
         }
 
-        /** parseBool (xrayStreamSetting.cpp): loose generators write 1 or "true", which Xray would refuse. */
-        private fun JsonObject.looseBool(key: String): Boolean = when (val value = this[key]) {
-            is Long -> value != 0L
-            is Double -> value != 0.0
-            is String -> value.trim().let { it.equals("true", ignoreCase = true) || it == "1" }
-            else -> bool(key)
+        /** setXHTTPValue (xrayStreamSetting.cpp): stores the value as Xray reads it; one Xray takes for unset is removed. */
+        private fun setValue(extra: JsonObject, key: Key, value: Any?) {
+            val stored: Any? = when (key.kind) {
+                // Loose generators write 1 or "true"; Xray would refuse either.
+                Kind.Flag -> if (value == true || JsonValues.toDouble(value) != 0.0 || isLinkFlagOn(JsonValues.toStringValue(value))) true else null
+                Kind.Int32 -> JsonValues.variantToInt(value).takeIf { it != 0 }
+                Kind.Int64 -> JsonValues.variantToLong(value).takeIf { it != 0L }
+                Kind.Text, Kind.Range -> {
+                    val text = if (key.kind == Kind.Range) rangeText(value) else JsonValues.toStringValue(value)
+                    // The rules ignore blanks around a value, but Xray refuses them.
+                    (if (key.check != null) QtStrings.trimmed(text) else text).ifEmpty { null }
+                }
+            }
+            fun store(obj: JsonObject, name: String) {
+                if (stored == null) obj.remove(name) else obj[name] = stored
+            }
+            if (!key.name.startsWith(XMUX)) return store(extra, key.name)
+            val xmux = extra.obj("xmux")
+            store(xmux, key.name.removePrefix(XMUX))
+            if (xmux.isEmpty()) extra.remove("xmux") else extra["xmux"] = xmux
+        }
+
+        /** storedXHTTPExtra (xrayStreamSetting.cpp): the form an extra object is stored in, with its headers as given. */
+        private fun storedExtra(source: JsonObject): JsonObject {
+            val extra = canonicalExtra(source.copy())
+            for (key in KEYS) setValue(extra, key, value(extra, key.name))
+            val download = extra["downloadSettings"]
+            val leg = if (download is String) JsonInput.parseObject(download) else download as? JsonObject ?: JsonObject()
+            if (leg.isEmpty()) extra.remove("downloadSettings") else extra["downloadSettings"] = leg
+            return extra
         }
 
         /** pythonReprToJson (xrayStreamSetting.cpp): a Python dict repr (str() instead of json.dumps); quotes and True/False/None are rewritten outside strings only. */
@@ -1477,120 +1557,32 @@ class XrayXhttp {
             }
             return out.toString()
         }
-
-        /** The Int32Range fields dropUnusableXHTTPValues (xrayStreamSetting.cpp) checks, by import field name. */
-        private val INT32_RANGE_FIELDS: List<Pair<String, KMutableProperty1<XrayXhttp, String>>> = listOf(
-            "sessionIDLength" to XrayXhttp::sessionIDLength,
-            "uplinkChunkSize" to XrayXhttp::uplinkChunkSize,
-            "scMaxEachPostBytes" to XrayXhttp::scMaxEachPostBytes,
-            "scMinPostsIntervalMs" to XrayXhttp::scMinPostsIntervalMs,
-            "scStreamUpServerSecs" to XrayXhttp::scStreamUpServerSecs,
-            "xmux.maxConcurrency" to XrayXhttp::maxConcurrency,
-            "xmux.maxConnections" to XrayXhttp::maxConnections,
-            "xmux.cMaxReuseTimes" to XrayXhttp::cMaxReuseTimes,
-            "xmux.hMaxRequestTimes" to XrayXhttp::hMaxRequestTimes,
-            "xmux.hMaxReusableSecs" to XrayXhttp::hMaxReusableSecs,
-        )
-
-        private fun exportString(obj: JsonObject, key: String, value: String) {
-            if (value.isEmpty()) obj.remove(key) else obj[key] = value
-        }
-
-        private fun exportBool(obj: JsonObject, key: String, value: Boolean) {
-            if (value) obj[key] = true else obj.remove(key)
-        }
-
-        private fun exportLong(obj: JsonObject, key: String, value: Long) {
-            if (value != 0L) obj[key] = value else obj.remove(key)
-        }
-
-        private fun exportInt(obj: JsonObject, key: String, value: Int) {
-            if (value != 0) obj[key] = value else obj.remove(key)
-        }
     }
 
-    /** parseXHTTPXmuxObject (xrayStreamSetting.cpp). */
-    private fun parseXmuxObject(source: JsonObject) {
-        val obj = canonicalKeys(source, XMUX_KEY_FOLDS)
-        for (key in obj.keys()) {
-            if (key !in KNOWN_XMUX_KEYS) rawXmux[key] = JsonValues.deepCopy(obj[key]!!)
-        }
-        if (obj.contains("maxConcurrency")) maxConcurrency = obj.range("maxConcurrency")
-        if (obj.contains("maxConnections")) maxConnections = obj.range("maxConnections")
-        if (obj.contains("cMaxReuseTimes")) cMaxReuseTimes = obj.range("cMaxReuseTimes")
-        if (obj.contains("hMaxRequestTimes")) hMaxRequestTimes = obj.range("hMaxRequestTimes")
-        if (obj.contains("hMaxReusableSecs")) hMaxReusableSecs = obj.range("hMaxReusableSecs")
-        if (obj.contains("hKeepAlivePeriod")) hKeepAlivePeriod = obj.variantLong("hKeepAlivePeriod")
-    }
+    /** The setting [name] as text, "xmux." marking one of the xmux object; empty when unset. */
+    fun text(name: String): String = JsonValues.variantToString(value(extra, name))
+
+    fun set(name: String, value: Any?) = setValue(extra, KEYS.first { it.name == name }, value)
 
     /** parseXHTTPExtraObject (xrayStreamSetting.cpp). */
     private fun parseExtraObject(source: JsonObject) {
-        val obj = canonicalKeys(source, EXTRA_KEY_FOLDS)
-        for (key in obj.keys()) {
-            if (key !in KNOWN_EXTRA_KEYS) rawExtra[key] = JsonValues.deepCopy(obj[key]!!)
+        extra = storedExtra(source)
+        when (val given = extra.remove("headers")) {
+            is JsonObject -> headers = JsonValues.objectToPairList(given)
+            is JsonArray -> if (given.size % 2 == 0) headers = given.strings()
         }
-        if (obj.contains("headers")) {
-            if (obj.isObject("headers")) headers = JsonValues.objectToPairList(obj.obj("headers"))
-            else if (obj.isArray("headers")) headers = obj.array("headers").strings()
-        }
-        if (obj.contains("xPaddingBytes")) xPaddingBytes = obj.range("xPaddingBytes")
-        if (obj.contains("xPaddingObfsMode")) xPaddingObfsMode = obj.looseBool("xPaddingObfsMode")
-        if (obj.contains("xPaddingKey")) xPaddingKey = obj.string("xPaddingKey")
-        if (obj.contains("xPaddingHeader")) xPaddingHeader = obj.string("xPaddingHeader")
-        if (obj.contains("xPaddingPlacement")) xPaddingPlacement = obj.string("xPaddingPlacement")
-        if (obj.contains("xPaddingMethod")) xPaddingMethod = obj.string("xPaddingMethod")
-        if (obj.contains("uplinkHTTPMethod")) uplinkHTTPMethod = obj.string("uplinkHTTPMethod")
-        // sessionPlacement / sessionKey: legacy aliases (pre-v26.6.22 Xray), overridden by the current names
-        if (obj.contains("sessionPlacement")) sessionIDPlacement = obj.string("sessionPlacement")
-        if (obj.contains("sessionIDPlacement")) sessionIDPlacement = obj.string("sessionIDPlacement")
-        if (obj.contains("sessionKey")) sessionIDKey = obj.string("sessionKey")
-        if (obj.contains("sessionIDKey")) sessionIDKey = obj.string("sessionIDKey")
-        if (obj.contains("sessionIDTable")) sessionIDTable = obj.string("sessionIDTable")
-        if (obj.contains("sessionIDLength")) sessionIDLength = obj.range("sessionIDLength")
-        if (obj.contains("seqPlacement")) seqPlacement = obj.string("seqPlacement")
-        if (obj.contains("seqKey")) seqKey = obj.string("seqKey")
-        if (obj.contains("uplinkDataPlacement")) uplinkDataPlacement = obj.string("uplinkDataPlacement")
-        if (obj.contains("uplinkDataKey")) uplinkDataKey = obj.string("uplinkDataKey")
-        if (obj.contains("uplinkChunkSize")) uplinkChunkSize = obj.range("uplinkChunkSize")
-        if (obj.contains("noGRPCHeader")) noGRPCHeader = obj.looseBool("noGRPCHeader")
-        if (obj.contains("noSSEHeader")) noSSEHeader = obj.looseBool("noSSEHeader")
-        if (obj.contains("scMaxEachPostBytes")) scMaxEachPostBytes = obj.range("scMaxEachPostBytes")
-        if (obj.contains("scMinPostsIntervalMs")) scMinPostsIntervalMs = obj.range("scMinPostsIntervalMs")
-        if (obj.contains("scMaxBufferedPosts")) scMaxBufferedPosts = obj.variantLong("scMaxBufferedPosts")
-        if (obj.contains("scStreamUpServerSecs")) scStreamUpServerSecs = obj.range("scStreamUpServerSecs")
-        if (obj.contains("serverMaxHeaderBytes")) serverMaxHeaderBytes = obj.variantInt("serverMaxHeaderBytes")
-        if (obj.contains("downloadSettings")) {
-            if (obj.isObject("downloadSettings")) downloadSettings = obj.obj("downloadSettings").toCompact()
-            else if (obj.isString("downloadSettings")) downloadSettings = obj.string("downloadSettings")
-        }
-        val xmuxObj = obj.obj("xmux")
-        if (xmuxObj.isNotEmpty()) parseXmuxObject(xmuxObj)
     }
 
     /** dropUnusableXHTTPValues (xrayStreamSetting.cpp): Xray refuses these at start but picks its own default for an empty one. */
     private fun dropUnusableValues() {
-        fun drop(field: String, property: KMutableProperty1<XrayXhttp, String>, check: (String) -> String) {
-            val value = property.get(this)
-            if (!acceptOptional(field, check(value), value)) property.set(this, "")
+        mode = QtStrings.trimmed(mode)
+        if (mode.isEmpty() || !acceptOptional("mode", XrayChecks.xrayXHTTPMode(mode), mode)) mode = "auto"
+        host = moveHostHeader(headers, host)
+        for (key in KEYS) {
+            val check = key.check ?: continue
+            val text = text(key.name)
+            if (!acceptOptional(key.name, check(text), text)) setValue(extra, key, null)
         }
-        if (!acceptOptional("mode", XrayChecks.xrayXHTTPMode(mode), mode)) mode = "auto"
-        // Xray refuses a Host header, which the host field outranks anyway.
-        var i = 0
-        while (i + 1 < headers.size) {
-            if (!headers[i].trim().equals("host", ignoreCase = true)) {
-                i += 2
-                continue
-            }
-            if (host.isEmpty()) host = Hosts.toAceHost(headers[i + 1].trim())
-            headers.subList(i, i + 2).clear()
-        }
-        drop("xPaddingBytes", XrayXhttp::xPaddingBytes, XrayChecks::xrayXPaddingBytes)
-        drop("xPaddingMethod", XrayXhttp::xPaddingMethod, XrayChecks::xrayPaddingMethod)
-        drop("xPaddingPlacement", XrayXhttp::xPaddingPlacement, XrayChecks::xrayPaddingPlacement)
-        drop("uplinkDataPlacement", XrayXhttp::uplinkDataPlacement) { Validation.oneOf(it, xrayXhttpUplinkDataPlacements) }
-        drop("sessionIDPlacement", XrayXhttp::sessionIDPlacement, XrayChecks::xrayMetaPlacement)
-        drop("seqPlacement", XrayXhttp::seqPlacement, XrayChecks::xrayMetaPlacement)
-        for ((name, property) in INT32_RANGE_FIELDS) drop(name, property, XrayChecks::xrayInt32Range)
     }
 
     /** xrayXHTTP::ParseExtraJson: a Python dict repr ('key': True) is rewritten only when the JSON parse fails. */
@@ -1602,13 +1594,11 @@ class XrayXhttp {
         return true
     }
 
-    fun parseFromLink(link: String): Boolean = parseFromLink(LinkParser.parse(link))
-
     /** xrayXHTTP::ParseFromLink. */
     fun parseFromLink(url: ParsedLink): Boolean {
         if (!url.isValid) return false
         val q = url.query
-        if (q.has("host")) host = q.valueFully("host")
+        if (q.has("host")) host = QtStrings.trimmed(q.valueFully("host"))
         if (q.has("path")) path = q.valueFully("path")
         if (q.has("mode")) mode = q.valueFully("mode")
         if (q.has("extra")) {
@@ -1616,21 +1606,13 @@ class XrayXhttp {
             val readings = q.valueDecodings("extra", true)
             if (readings.none { parseExtraJson(it) }) xrayWarnUnparsableExtra(readings.first())
         }
-        if (q.has("headers")) headers = xrayLinkHeaders(q)
-        if (q.has("x_padding_bytes")) xPaddingBytes = q.valueFully("x_padding_bytes")
-        if (q.has("no_grpc_header")) noGRPCHeader = q.valueFully("no_grpc_header").replace("1", "true") == "true"
-        if (q.has("sc_max_each_post_bytes")) scMaxEachPostBytes = q.valueFully("sc_max_each_post_bytes")
-        if (q.has("sc_min_posts_interval_ms")) scMinPostsIntervalMs = q.valueFully("sc_min_posts_interval_ms")
-        if (q.has("max_concurrency")) maxConcurrency = q.valueFully("max_concurrency")
-        if (q.has("max_connections")) maxConnections = q.valueFully("max_connections")
-        if (q.has("max_reuse_times")) cMaxReuseTimes = q.valueFully("max_reuse_times")
-        if (q.has("max_request_times")) hMaxRequestTimes = q.valueFully("max_request_times")
-        if (q.has("max_reusable_secs")) hMaxReusableSecs = q.valueFully("max_reusable_secs")
-        if (q.has("keep_alive_period")) {
-            val value = QtStrings.trimmed(q.valueFully("keep_alive_period"))
-            if (acceptOptional("keep_alive_period", Validation.int(value, Long.MIN_VALUE, Long.MAX_VALUE), value)) {
-                hKeepAlivePeriod = Validation.toInt(value) ?: 0L
-            }
+        if (q.has("headers")) headers = readLinkHeaders(q)
+        for (key in KEYS) {
+            val link = key.link ?: continue
+            if (!q.has(link)) continue
+            val text = q.valueFully(link)
+            if (key.kind == Kind.Int64 && !acceptOptional(link, Validation.int(text, Long.MIN_VALUE, Long.MAX_VALUE), QtStrings.trimmed(text))) continue
+            setValue(extra, key, text)
         }
         dropUnusableValues()
         return true
@@ -1639,9 +1621,9 @@ class XrayXhttp {
     /** xrayXHTTP::ParseFromJson: without `extra`, every top-level key other than host/path/mode is an extra field. */
     fun parseFromJson(obj: JsonObject): Boolean {
         if (obj.isEmpty()) return false
-        if (obj.contains("host")) host = obj.string("host")
+        if (obj.contains("host")) host = QtStrings.trimmed(obj.string("host"))
         if (obj.contains("path")) path = obj.string("path")
-        if (obj.contains("mode")) mode = obj.string("mode")
+        obj.string("mode").let { if (it.isNotEmpty()) mode = it }
         val topLevelExtra = JsonObject()
         for (key in obj.keys()) {
             if (key == "host" || key == "path" || key == "mode" || key == "extra") continue
@@ -1668,49 +1650,41 @@ class XrayXhttp {
     /** xrayXHTTP::ParseFromClash: `xhttp-opts` with its reuse and download settings; a null download-settings means none. */
     fun parseFromClash(proxy: ClashProxy): Boolean {
         val opts = proxy.obj("xhttp-opts")
-        host = opts.string("host")
+        host = QtStrings.trimmed(opts.string("host"))
         path = opts.string("path")
-        mode = opts.string("mode").ifEmpty { "auto" }
+        mode = opts.string("mode")
         headers = ArrayList()
         for ((key, value) in opts.stringMap("headers")) {
             headers.add(key)
             headers.add(value)
         }
-        noGRPCHeader = opts.bool("no-grpc-header")
-        xPaddingBytes = opts.string("x-padding-bytes")
-        xPaddingObfsMode = opts.bool("x-padding-obfs-mode")
-        xPaddingKey = opts.string("x-padding-key")
-        xPaddingHeader = opts.string("x-padding-header")
-        xPaddingPlacement = opts.string("x-padding-placement")
-        xPaddingMethod = opts.string("x-padding-method")
-        uplinkHTTPMethod = opts.string("uplink-http-method")
         // 3x-ui writes session-id-*, which mihomo ignores; mihomo's own names win whenever they hold a scalar.
         fun session(name: String): String {
             val own = "session-$name"
-            return if (opts.node.isString(own) || opts.string(own).isNotEmpty()) opts.string(own) else opts.string("session-id-$name")
+            return if (opts.isString(own) || opts.string(own).isNotEmpty()) opts.string(own) else opts.string("session-id-$name")
         }
-        sessionIDPlacement = session("placement")
-        sessionIDKey = session("key")
-        sessionIDTable = session("table")
-        sessionIDLength = session("length")
-        seqPlacement = opts.string("seq-placement")
-        seqKey = opts.string("seq-key")
-        uplinkDataPlacement = opts.string("uplink-data-placement")
-        uplinkDataKey = opts.string("uplink-data-key")
-        uplinkChunkSize = opts.string("uplink-chunk-size")
-        scMaxEachPostBytes = opts.string("sc-max-each-post-bytes")
-        scMinPostsIntervalMs = opts.string("sc-min-posts-interval-ms")
-        val reuse = opts.obj("reuse-settings")
-        maxConcurrency = reuse.string("max-concurrency")
-        maxConnections = reuse.string("max-connections")
-        cMaxReuseTimes = reuse.string("c-max-reuse-times")
-        hMaxRequestTimes = reuse.string("h-max-request-times")
-        hMaxReusableSecs = reuse.string("h-max-reusable-secs")
-        val keepAlivePeriod = reuse.string("h-keep-alive-period")
-        if (keepAlivePeriod.isNotEmpty()) hKeepAlivePeriod = QtStrings.toLong(keepAlivePeriod)
+        val source = jsonObjectOf(
+            "noGRPCHeader" to opts.bool("no-grpc-header"),
+            "xPaddingBytes" to opts.string("x-padding-bytes"),
+            "uplinkHTTPMethod" to opts.string("uplink-http-method"),
+            "sessionIDPlacement" to session("placement"),
+            "sessionIDKey" to session("key"),
+            "sessionIDTable" to session("table"),
+            "sessionIDLength" to session("length"),
+            "seqPlacement" to opts.string("seq-placement"),
+            "seqKey" to opts.string("seq-key"),
+            "uplinkDataPlacement" to opts.string("uplink-data-placement"),
+            "uplinkDataKey" to opts.string("uplink-data-key"),
+            "uplinkChunkSize" to opts.string("uplink-chunk-size"),
+            "scMaxEachPostBytes" to opts.string("sc-max-each-post-bytes"),
+            "scMinPostsIntervalMs" to opts.string("sc-min-posts-interval-ms"),
+            "xmux" to clashXmux(opts, "xhttp-opts."),
+        )
+        addClashPadding(source, opts)
+        extra = storedExtra(source)
         // Dropped first, so the download leg inherits only usable values.
         dropUnusableValues()
-        if (opts.present("download-settings")) downloadSettings = clashDownloadSettings(proxy, exportToJson().obj("extra")).toCompact()
+        if (opts.present("download-settings")) extra["downloadSettings"] = clashDownloadSettings(proxy, exportToJson().obj("extra"))
         return true
     }
 
@@ -1736,205 +1710,146 @@ class XrayXhttp {
         if (path.isNotEmpty()) obj["path"] = path
         if (mode.isNotEmpty()) obj["mode"] = mode
 
-        val extraObj = rawExtra.copy()
-        if (headers.isNotEmpty()) extraObj["headers"] = JsonValues.pairListToObject(headers) else extraObj.remove("headers")
-        exportString(extraObj, "xPaddingBytes", xPaddingBytes)
-        exportBool(extraObj, "xPaddingObfsMode", xPaddingObfsMode)
-        exportString(extraObj, "xPaddingKey", xPaddingKey)
-        exportString(extraObj, "xPaddingHeader", xPaddingHeader)
-        exportString(extraObj, "xPaddingPlacement", xPaddingPlacement)
-        exportString(extraObj, "xPaddingMethod", xPaddingMethod)
-        exportString(extraObj, "uplinkHTTPMethod", uplinkHTTPMethod)
-        exportString(extraObj, "sessionIDPlacement", sessionIDPlacement)
-        exportString(extraObj, "sessionIDKey", sessionIDKey)
-        exportString(extraObj, "sessionIDTable", sessionIDTable)
-        exportString(extraObj, "sessionIDLength", sessionIDLength)
-        exportString(extraObj, "seqPlacement", seqPlacement)
-        exportString(extraObj, "seqKey", seqKey)
-        exportString(extraObj, "uplinkDataPlacement", uplinkDataPlacement)
-        exportString(extraObj, "uplinkDataKey", uplinkDataKey)
-        exportString(extraObj, "uplinkChunkSize", uplinkChunkSize)
-        exportBool(extraObj, "noGRPCHeader", noGRPCHeader)
-        exportBool(extraObj, "noSSEHeader", noSSEHeader)
-        exportString(extraObj, "scMaxEachPostBytes", scMaxEachPostBytes)
-        exportString(extraObj, "scMinPostsIntervalMs", scMinPostsIntervalMs)
-        exportLong(extraObj, "scMaxBufferedPosts", scMaxBufferedPosts)
-        exportString(extraObj, "scStreamUpServerSecs", scStreamUpServerSecs)
-        exportInt(extraObj, "serverMaxHeaderBytes", serverMaxHeaderBytes)
-        if (mode == "stream-one") {
-            // Xray refuses downloadSettings in stream-one mode under any spelling.
-            xrayRemoveNamed(extraObj, "downloadSettings")
-        } else if (downloadSettings.isNotEmpty()) {
-            val dsObj = JsonInput.parseObject(downloadSettings)
-            if (dsObj.isNotEmpty()) extraObj["downloadSettings"] = dsObj
-        } else {
-            extraObj.remove("downloadSettings")
-        }
-        val xmuxObj = rawXmux.copy()
-        exportString(xmuxObj, "maxConcurrency", maxConcurrency)
-        exportString(xmuxObj, "maxConnections", maxConnections)
-        exportString(xmuxObj, "cMaxReuseTimes", cMaxReuseTimes)
-        exportString(xmuxObj, "hMaxRequestTimes", hMaxRequestTimes)
-        exportString(xmuxObj, "hMaxReusableSecs", hMaxReusableSecs)
-        exportLong(xmuxObj, "hKeepAlivePeriod", hKeepAlivePeriod)
-        if (xmuxObj.isNotEmpty()) extraObj["xmux"] = xmuxObj else extraObj.remove("xmux")
+        val extraObj = extra.copy()
+        if (headers.isNotEmpty()) extraObj["headers"] = JsonValues.pairListToObject(headers)
+        // Xray refuses downloadSettings in stream-one mode.
+        if (mode == "stream-one") extraObj.remove("downloadSettings")
         if (extraObj.isNotEmpty()) obj["extra"] = extraObj
         return obj
     }
 
-    /** xrayXHTTP::Build. */
-    fun build(ctx: BuildContext): JsonObject = exportToJson()
+    /** Checks::XrayXHTTPExtra (xrayStreamSetting.cpp). */
+    fun validateExtra(issues: MutableList<Issue>, at: String) {
+        for (key in KEYS) {
+            val text = text(key.name)
+            if (key.check != null) issues.addIssue(Severity.Error, at + key.name, key.check.invoke(text), text)
+            else if (key.kind == Kind.Int32) issues.addIssue(Severity.Error, at + key.name, Validation.int(text, 0, Int.MAX_VALUE.toLong()))
+        }
+        val method = text("uplinkHTTPMethod")
+        val placement = text("uplinkDataPlacement")
+        issues.addIssue(Severity.Error, at + "uplinkHTTPMethod", XrayChecks.xrayUplinkMethod(method, mode), method)
+        issues.addIssue(Severity.Warning, at + "uplinkHTTPMethod", Validation.httpToken(method), method)
+        issues.addIssue(Severity.Error, at + "uplinkDataPlacement", XrayChecks.xrayUplinkDataMode(placement, mode), placement)
+        issues.addIssue(Severity.Error, at + "sessionIDTable", XrayChecks.xraySessionId(text("sessionIDTable"), text("sessionIDLength")))
+        issues.addIssue(
+            Severity.Error, at + "xmux.maxConnections",
+            XrayChecks.xrayXmuxExclusive(text("xmux.maxConnections"), text("xmux.maxConcurrency")),
+        )
+    }
 }
 
-/** xrayWS (xrayStreamSetting.h, xrayStreamSetting.cpp). */
-class XrayWs {
-    @JvmField var path: String = ""
-    @JvmField var host: String = ""
-    @JvmField var ed: Int = 0
-    @JvmField var headers: MutableList<String> = ArrayList()
-    @JvmField var heartbeatPeriod: Int = 0
-
-    fun parseFromLink(link: String): Boolean = parseFromLink(LinkParser.parse(link))
-
-    /** xrayWS::ParseFromLink. */
-    fun parseFromLink(url: ParsedLink): Boolean {
-        if (!url.isValid) return false
-        val q = url.query
-        if (q.has("host")) host = q.valueFully("host")
-        if (q.has("path")) path = q.valueFully("path")
-        ed = readQueryInt(q, "ed", ed)
-        if (q.has("headers")) headers = xrayLinkHeaders(q)
-        heartbeatPeriod = readQueryInt(q, "heartbeat_period", heartbeatPeriod)
-        return true
-    }
-
-    /** xrayWS::ParseFromJson. */
-    fun parseFromJson(obj: JsonObject): Boolean {
-        if (obj.isEmpty()) return false
-        if (obj.contains("path")) {
-            path = obj.string("path")
-            if (path.contains("?ed=")) {
-                val spl = path.split("?ed=")
-                path = spl[0]
-                ed = QtStrings.toInt(spl[1])
-            }
-        }
-        if (obj.contains("host")) host = obj.string("host")
-        if (obj.contains("headers") && obj.isObject("headers")) headers = JsonValues.objectToPairList(obj.obj("headers"))
-        if (obj.contains("heartbeatPeriod")) heartbeatPeriod = obj.int("heartbeatPeriod")
-        return true
-    }
-
-    /** xrayWS::ParseFromClash. */
-    fun parseFromClash(proxy: ClashProxy): Boolean {
-        val opts = ClashWsOptions(proxy)
-        opts.path?.let { path = it }
-        opts.ed?.let { ed = it }
-        opts.host?.let { host = it }
-        headers.addAll(opts.headers)
-        return true
-    }
-
-    /** xrayWS::ExportToLink: a bare "/" path is not written. */
-    fun exportToLink(): List<Pair<String, String>> {
-        val q = ArrayList<Pair<String, String>>()
-        if (host.isNotEmpty()) q.add("host" to host)
-        if (path.isNotEmpty() && path != "/") q.add("path" to path)
-        if (ed > 0) q.add("ed" to ed.toString())
-        if (headers.isNotEmpty()) q.add("headers" to headers.joinToString("|"))
-        if (heartbeatPeriod > 0) q.add("heartbeat_period" to heartbeatPeriod.toString())
-        return q
-    }
-
-    /** xrayWS::ExportToJson. */
-    fun exportToJson(): JsonObject {
-        val obj = JsonObject()
-        if (path.isNotEmpty()) {
-            var fullPath = path
-            if (ed > 0) fullPath += "?ed=$ed"
-            obj["path"] = fullPath
-        }
-        if (host.isNotEmpty()) obj["host"] = Hosts.toAceHost(host)
-        if (headers.isNotEmpty()) obj["headers"] = JsonValues.pairListToObject(headers)
-        if (heartbeatPeriod > 0) obj["heartbeatPeriod"] = heartbeatPeriod
-        return obj
-    }
-
-    /** xrayWS::Build. */
-    fun build(ctx: BuildContext): JsonObject = exportToJson()
+// A path typed in the editor may still carry an ed item. Xray reads only the first one, so an empty one must not stay in front of the length.
+private fun xrayPathWithEarlyData(path: String, ed: Int): String {
+    val taken = takePathEarlyData(path)
+    val rest = taken?.first ?: path
+    val length = taken?.second ?: ed
+    if (length <= 0) return rest
+    val items = QtStrings.splitSkipEmpty(rest.substringAfter('?', ""), "&").filterNot(::isEarlyDataItem) + "ed=$length"
+    return rest.substringBefore('?').ifEmpty { "/" } + '?' + items.joinToString("&")
 }
 
 /** xrayHttpUpgrade (xrayStreamSetting.h, xrayStreamSetting.cpp). */
-class XrayHttpUpgrade {
+open class XrayHttpUpgrade {
     @JvmField var path: String = ""
     @JvmField var ed: Int = 0
     @JvmField var host: String = ""
     @JvmField var headers: MutableList<String> = ArrayList()
 
-    fun parseFromLink(link: String): Boolean = parseFromLink(LinkParser.parse(link))
+    private fun takeEarlyData() {
+        val (rest, length) = takePathEarlyData(path) ?: return
+        path = rest
+        ed = length
+    }
 
     /** xrayHttpUpgrade::ParseFromLink. */
-    fun parseFromLink(url: ParsedLink): Boolean {
+    open fun parseFromLink(url: ParsedLink): Boolean {
         if (!url.isValid) return false
         val q = url.query
-        if (q.has("host")) host = q.valueFully("host")
+        if (q.has("host")) host = QtStrings.trimmed(q.valueFully("host"))
         if (q.has("path")) path = q.valueFully("path")
-        ed = readQueryInt(q, "ed", ed)
-        if (q.has("headers")) headers = xrayLinkHeaders(q)
+        // The keys of a sing-box profile's link.
+        if (q.valueFully("early_data_header_name").equals(XRAY_EARLY_DATA_HEADER, ignoreCase = true)) ed = readQueryInt(q, "max_early_data", ed)
+        // Other clients can name another header beside ed, which Xray cannot send.
+        val header = QtStrings.trimmed(q.valueFully("eh"))
+        if (header.isEmpty() || header.equals(XRAY_EARLY_DATA_HEADER, ignoreCase = true)) ed = readQueryInt(q, "ed", ed)
+        takeEarlyData()
+        if (q.has("headers")) headers = readLinkHeaders(q)
         return true
     }
 
     /** xrayHttpUpgrade::ParseFromJson. */
-    fun parseFromJson(obj: JsonObject): Boolean {
+    open fun parseFromJson(obj: JsonObject): Boolean {
         if (obj.isEmpty()) return false
-        if (obj.contains("path")) {
-            path = obj.string("path")
-            if (path.contains("?ed=")) {
-                val spl = path.split("?ed=")
-                path = spl[0]
-                ed = QtStrings.toInt(spl[1])
-            }
-        }
-        if (obj.contains("host")) host = obj.string("host")
+        if (obj.contains("path")) path = obj.string("path")
+        takeEarlyData()
+        if (obj.contains("host")) host = QtStrings.trimmed(obj.string("host"))
         if (obj.contains("headers") && obj.isObject("headers")) headers = JsonValues.objectToPairList(obj.obj("headers"))
         return true
     }
 
     /** xrayHttpUpgrade::ParseFromClash. */
-    fun parseFromClash(proxy: ClashProxy): Boolean {
-        val opts = ClashWsOptions(proxy)
-        opts.path?.let { path = it }
-        opts.ed?.let { ed = it }
-        opts.host?.let { host = it }
-        headers.addAll(opts.headers)
+    open fun parseFromClash(proxy: ClashProxy): Boolean {
+        path = proxy.obj("ws-opts").string("path")
+        takeEarlyData()
+        host = readClashWsHeaders(proxy, headers)
         return true
     }
 
     /** xrayHttpUpgrade::ExportToLink. */
-    fun exportToLink(): List<Pair<String, String>> {
+    open fun exportToLink(): List<Pair<String, String>> {
         val q = ArrayList<Pair<String, String>>()
         if (host.isNotEmpty()) q.add("host" to host)
-        if (path.isNotEmpty() && path != "/") q.add("path" to path)
-        if (ed > 0) q.add("ed" to ed.toString())
+        val fullPath = xrayPathWithEarlyData(path, ed)
+        if (fullPath.isNotEmpty()) q.add("path" to fullPath)
         if (headers.isNotEmpty()) q.add("headers" to headers.joinToString("|"))
         return q
     }
 
     /** xrayHttpUpgrade::ExportToJson. */
-    fun exportToJson(): JsonObject {
+    open fun exportToJson(): JsonObject {
         val obj = JsonObject()
-        if (path.isNotEmpty()) {
-            var fullPath = path
-            if (ed > 0) fullPath += "?ed=$ed"
-            obj["path"] = fullPath
-        }
+        val fullPath = xrayPathWithEarlyData(path, ed)
+        if (fullPath.isNotEmpty()) obj["path"] = fullPath
         if (host.isNotEmpty()) obj["host"] = Hosts.toAceHost(host)
         if (headers.isNotEmpty()) obj["headers"] = JsonValues.pairListToObject(headers)
         return obj
     }
+}
 
-    /** xrayHttpUpgrade::Build. */
-    fun build(ctx: BuildContext): JsonObject = exportToJson()
+/** xrayWS (xrayStreamSetting.h, xrayStreamSetting.cpp). */
+class XrayWs : XrayHttpUpgrade() {
+    @JvmField var heartbeatPeriod: Int = 0
+
+    /** xrayWS::ParseFromLink. */
+    override fun parseFromLink(url: ParsedLink): Boolean {
+        if (!super.parseFromLink(url)) return false
+        host = moveHostHeader(headers, host)
+        heartbeatPeriod = readQueryInt(url.query, "heartbeat_period", heartbeatPeriod)
+        heartbeatPeriod = readQueryInt(url.query, "heartbeatPeriod", heartbeatPeriod)
+        return true
+    }
+
+    /** xrayWS::ParseFromJson: Xray takes the Host from the ws headers too, while it refuses one there for httpupgrade. */
+    override fun parseFromJson(obj: JsonObject): Boolean {
+        if (!super.parseFromJson(obj)) return false
+        host = moveHostHeader(headers, host)
+        if (obj.contains("heartbeatPeriod")) heartbeatPeriod = obj.int("heartbeatPeriod")
+        return true
+    }
+
+    /** xrayWS::ParseFromClash. */
+    override fun parseFromClash(proxy: ClashProxy): Boolean {
+        val opts = proxy.obj("ws-opts")
+        if (opts.string("early-data-header-name").equals(XRAY_EARLY_DATA_HEADER, ignoreCase = true)) ed = opts.int("max-early-data")
+        return super.parseFromClash(proxy)
+    }
+
+    /** xrayWS::ExportToLink. */
+    override fun exportToLink(): List<Pair<String, String>> =
+        if (heartbeatPeriod > 0) super.exportToLink() + ("heartbeat_period" to heartbeatPeriod.toString()) else super.exportToLink()
+
+    /** xrayWS::ExportToJson. */
+    override fun exportToJson(): JsonObject = super.exportToJson().also { if (heartbeatPeriod > 0) it["heartbeatPeriod"] = heartbeatPeriod }
 }
 
 /** xrayGRPC (xrayStreamSetting.h, xrayStreamSetting.cpp). */
@@ -1942,8 +1857,6 @@ class XrayGrpc {
     @JvmField var authority: String = ""
     @JvmField var serviceName: String = ""
     @JvmField var multiMode: Boolean = false
-
-    fun parseFromLink(link: String): Boolean = parseFromLink(LinkParser.parse(link))
 
     /** xrayGRPC::ParseFromLink. */
     fun parseFromLink(url: ParsedLink): Boolean {
@@ -1964,10 +1877,9 @@ class XrayGrpc {
         return true
     }
 
-    /** xrayGRPC::ParseFromClash. */
+    /** xrayGRPC::ParseFromClash: mihomo's default name; an empty one would make Xray dial //Tun. */
     fun parseFromClash(proxy: ClashProxy): Boolean {
-        val name = proxy.obj("grpc-opts").string("grpc-service-name")
-        if (name.isNotEmpty()) serviceName = name
+        serviceName = proxy.obj("grpc-opts").string("grpc-service-name").ifEmpty { "GunService" }
         return true
     }
 
@@ -1988,9 +1900,6 @@ class XrayGrpc {
         if (multiMode) obj["multiMode"] = multiMode
         return obj
     }
-
-    /** xrayGRPC::Build. */
-    fun build(ctx: BuildContext): JsonObject = exportToJson()
 }
 
 /** xrayKCP (xrayStreamSetting.h, xrayStreamSetting.cpp): mKCP; its old header and seed live in finalmask as mkcp-legacy masks. */
@@ -2032,8 +1941,6 @@ class XrayKcp {
         )
     }
 
-    fun parseFromLink(link: String): Boolean = parseFromLink(LinkParser.parse(link))
-
     /** xrayKCP::ParseFromLink: links carry only mtu and tti. */
     fun parseFromLink(url: ParsedLink): Boolean {
         val q = url.query
@@ -2048,11 +1955,10 @@ class XrayKcp {
 
     /** xrayKCP::ParseFromJson: an import drops a value Xray would refuse, with a warning. */
     fun parseFromJson(obj: JsonObject): Boolean {
-        val importing = ParseDiag.active()
         for ((key, property) in VALUES) {
             if (!obj.contains(key)) continue
             val text = xrayKcpJsonText(obj[key])
-            if (importing && !acceptOptional("kcpSettings.$key", xrayKcpCheck(key, text, mtu), text)) continue
+            if (!keepOnImport("kcpSettings.$key", text) { xrayKcpCheck(key, it, mtu) }) continue
             Validation.toInt(text)?.let { property.set(this, it) }
         }
         return true
@@ -2067,9 +1973,6 @@ class XrayKcp {
         for ((key, property) in VALUES) obj[key] = property.get(this)
         return obj
     }
-
-    /** xrayKCP::Build. */
-    fun build(ctx: BuildContext): JsonObject = exportToJson()
 }
 
 /**
@@ -2087,7 +1990,7 @@ class XrayXDrive {
     @JvmField var s3Region: String = ""
     @JvmField var s3Bucket: String = ""
     @JvmField var s3PathStyle: Boolean = true
-    /** The stream's own address and port: a front the storage API is dialed through. */
+    /** The stream's own address and port: a front the storage API is dialed through. Without one [XrayStreamSetting.build] names the storage itself. */
     @JvmField var frontAddress: String = ""
     @JvmField var frontPort: Int = 0
     // 0 keeps Xray's default.
@@ -2117,6 +2020,14 @@ class XrayXDrive {
         )
     }
 
+    /** xrayXDrive::StorageHost: the host Xray calls for the storage API; empty when the service names none (template, local). */
+    fun storageHost(): String {
+        if (service == "google-drive") return "www.googleapis.com"
+        if (service != "s3") return ""
+        val host = LinkParser.parse(s3Endpoint.trim()).host
+        return if (s3PathStyle || host.isEmpty()) host else "$s3Bucket.$host"
+    }
+
     /** xrayXDrive::ParseFromJson. */
     fun parseFromJson(obj: JsonObject): Boolean {
         if (obj.isEmpty()) return false
@@ -2125,7 +2036,8 @@ class XrayXDrive {
             if (service == "Google Drive") service = "google-drive"
         }
         if (obj.contains("remoteFolder")) remoteFolder = obj.string("remoteFolder")
-        if (obj.contains("secrets")) secrets = jsonStringList(obj["secrets"], "xdriveSettings.secrets")
+        // Which secret is which depends on its place in the list.
+        if (obj.contains("secrets")) secrets = jsonStringList(obj["secrets"], "xdriveSettings.secrets", keepBlank = true)
         if (obj.isObject("template")) templateSpec = obj.obj("template").copy()
         if (obj.isObject("s3")) {
             val s3 = obj.obj("s3")
@@ -2144,7 +2056,7 @@ class XrayXDrive {
         val obj = JsonObject()
         obj["service"] = service
         if (remoteFolder.isNotEmpty()) obj["remoteFolder"] = remoteFolder
-        if (secrets.isNotEmpty()) obj["secrets"] = JsonValues.stringArray(secrets)
+        JsonValues.stringArray(secrets).let { if (it.isNotEmpty()) obj["secrets"] = it }
         if (templateSpec.isNotEmpty()) obj["template"] = templateSpec.copy()
         // Xray reads the s3 object only for the s3 service, so another service drops it.
         if (service == "s3") {
@@ -2162,9 +2074,6 @@ class XrayXDrive {
         if (xmux.isNotEmpty()) obj["xmux"] = xmux.copy()
         return obj
     }
-
-    /** xrayXDrive::Build. */
-    fun build(ctx: BuildContext): JsonObject = exportToJson()
 }
 
 /** xrayStreamSetting (xrayStreamSetting.h, xrayStreamSetting.cpp). Field `TLS` is named `tls` here. */
@@ -2186,28 +2095,11 @@ class XrayStreamSetting {
     /** XDNS only; stored under Throne-only keys that build() removes. */
     @JvmField var xdnsResolvers: ResolverSource = ResolverSource()
 
-    fun parseFromLink(link: String): Boolean = parseFromLink(LinkParser.parse(link))
-
     /** xrayStreamSetting::ParseFromLink; false (an import Error) when the network is not one Throne's Xray stream knows. */
     fun parseFromLink(url: ParsedLink): Boolean {
         if (!url.isValid) return false
         val q = url.query
-        if (q.has("fm") || q.has("finalmask")) {
-            val key = if (q.has("fm")) "fm" else "finalmask"
-            // Mask values are mostly base64 and hex, where a bare '+' is more likely literal than a space.
-            val readings = q.valueDecodings(key, false)
-            var parsed = JsonInput.parse(readings.first())
-            for (reading in readings.drop(1)) {
-                if (parsed.value != null) break
-                parsed = JsonInput.parse(reading)
-            }
-            when (val value = parsed.value) {
-                null -> ParseDiag.warn(key, vtr(R.string.validation_xray_finalmask_json, JsonInput.errorString(parsed.error)))
-                is JsonObject -> finalmask = value
-                else -> ParseDiag.warn(key, vtr(R.string.validation_xray_finalmask_object))
-            }
-        }
-        upgradeXrayFinalmask(finalmask)
+        finalmask = readLinkFinalmask(q)
         val type = QtStrings.trimmed(q.valueFully("type"))
         if (type.isNotEmpty()) network = normalizeXrayNetwork(type)
         if (network !in xrayNetworks) {
@@ -2231,8 +2123,7 @@ class XrayStreamSetting {
             if (request.isNotEmpty()) header["request"] = request
             rawSettings = jsonObjectOf("header" to header)
         }
-        // Xray matches security case-insensitively.
-        if (q.has("security")) security = QtStrings.trimmed(q.valueFully("security")).lowercase()
+        readLinkSecurity(q).security.let { if (it.isNotEmpty()) security = it }
         if (security == "tls") tls.parseFromLink(url)
         else if (security == "reality") reality.parseFromLink(url)
         when (network) {
@@ -2246,6 +2137,20 @@ class XrayStreamSetting {
             }
         }
         return true
+    }
+
+    /** xrayStreamSetting::NameFromLinkHost: [linkTlsName] for a VLESS link; empty unless TLS is on without REALITY and has no name. */
+    fun nameFromLinkHost(server: String): String {
+        if (security != "tls" || tls.serverName.isNotEmpty()) return ""
+        val host = when (network) {
+            "httpupgrade" -> httpupgrade.host
+            "xhttp" -> xhttp.host
+            "grpc" -> grpc.authority
+            // An edited profile keeps a Host typed among the headers there until it is loaded again.
+            "ws" -> moveHostHeader(ArrayList(ws.headers), ws.host)
+            else -> ""
+        }
+        return linkTlsName(server, host, true)
     }
 
     /** xrayStreamSetting::ParseFromJson; false lets the importer keep the outbound as a lossless custom Xray outbound. */
@@ -2265,7 +2170,7 @@ class XrayStreamSetting {
             if (obj.isObject("rawSettings")) rawSettings = obj.obj("rawSettings").copy()
             else if (obj.isObject("tcpSettings")) rawSettings = obj.obj("tcpSettings").copy()
         }
-        if (obj.contains("security")) security = obj.string("security").trim().lowercase()
+        obj.string("security").trim().lowercase().let { if (it.isNotEmpty()) security = it }
         if (security == "tls" && obj.isObject("tlsSettings")) tls.parseFromJson(obj.obj("tlsSettings"))
         else if (security == "reality" && obj.isObject("realitySettings")) reality.parseFromJson(obj.obj("realitySettings"))
         if (network == "xhttp") {
@@ -2290,12 +2195,7 @@ class XrayStreamSetting {
             if (obj.contains("port")) xdrive.frontPort = obj.int("port")
         }
         if (obj.contains("xdnsResolvers")) {
-            val value = obj["xdnsResolvers"]
-            val lines = ArrayList<String>()
-            for (item in value as? JsonArray ?: JsonArray.of(value)) {
-                if (item is String) lines.add(item)
-                else if (item !== JsonNull) ParseDiag.warn("xdnsResolvers", vtr(R.string.validation_json_list_items))
-            }
+            val lines = jsonStringList(obj["xdnsResolvers"], "xdnsResolvers")
             xdnsResolvers = xdnsResolvers.copy(lines = ResolverSources.importLines(lines, ResolverFlavor.Xdns, "xdnsResolvers"))
         }
         if (obj.contains("xdnsResolverList")) {
@@ -2314,9 +2214,8 @@ class XrayStreamSetting {
      * TLS or Reality by the public key.
      */
     fun parseFromClash(proxy: ClashProxy): Boolean {
-        val clashNetwork = proxy.string("network")
-        if (clashNetwork.isNotEmpty()) network = if (clashNetwork == "tcp") "raw" else clashNetwork
-        if (network != "raw" && network != "ws" && network != "grpc" && network != "xhttp") return false
+        if (proxy.network == "http") rawSettings = clashRawHttpSettings(proxy)
+        if (proxy.network.isNotEmpty()) network = if (proxy.network == "tcp" || proxy.network == "http") "raw" else proxy.network
         if (proxy.bool("tls")) {
             if (proxy.obj("reality-opts").string("public-key").isEmpty()) {
                 security = "tls"
@@ -2326,6 +2225,7 @@ class XrayStreamSetting {
                 reality.parseFromClash(proxy)
             }
         }
+        if (network != "raw" && network != "ws" && network != "grpc" && network != "xhttp") return false
         if (network == "xhttp") xhttp.parseFromClash(proxy)
         if (network == "ws") {
             if (proxy.obj("ws-opts").bool("v2ray-http-upgrade")) {
@@ -2337,6 +2237,28 @@ class XrayStreamSetting {
         }
         if (network == "grpc") grpc.parseFromClash(proxy)
         return true
+    }
+
+    /** clashRawHttpSettings (xrayStreamSetting.cpp), the header mihomo sends: one of the paths, and the server's address without a Host. */
+    private fun clashRawHttpSettings(proxy: ClashProxy): JsonObject {
+        val opts = proxy.obj("http-opts")
+        val hosts = ArrayList<String>()
+        val headers = JsonObject()
+        for ((key, values) in opts.stringListMap("headers")) {
+            val name = QtStrings.trimmed(key)
+            val texts = values.map { QtStrings.trimmed(it) }.filter { it.isNotEmpty() }
+            if (name.equals("host", ignoreCase = true)) hosts.addAll(texts)
+            else if (texts.isNotEmpty()) headers[name] = JsonValues.stringArray(texts)
+        }
+        if (hosts.isEmpty()) hosts.add(Hosts.wrapIpv6(QtStrings.trimmed(proxy.string("server"))))
+        headers["Host"] = JsonValues.stringArray(hosts.map { Hosts.toAceHost(it) })
+
+        val request = jsonObjectOf("headers" to headers)
+        val paths = JsonValues.stringArray(opts.strings("path"))
+        if (paths.isNotEmpty()) request["path"] = paths
+        val method = QtStrings.trimmed(opts.string("method"))
+        if (method.isNotEmpty() && acceptOptional("http-opts.method", Validation.httpToken(method), method)) request["method"] = method
+        return jsonObjectOf("header" to jsonObjectOf("type" to "http", "request" to request))
     }
 
     /** xrayStreamSetting::ExportToLink. */
@@ -2456,6 +2378,12 @@ class XrayStreamSetting {
                 obj["finalmask"] = mask
             }
         }
+        // Without a front Xray dials the storage at the VLESS address, which is nominal here.
+        if (network == "xdrive" && xdrive.frontAddress.isEmpty()) {
+            obj.remove("port")
+            val host = xdrive.storageHost()
+            if (host.isNotEmpty()) obj["address"] = host
+        }
         if (security == "tls") obj["tlsSettings"] = tls.build(ctx)
         else if (security == "reality") obj["realitySettings"] = reality.build(ctx)
         return BuildResult(obj)
@@ -2537,43 +2465,16 @@ class XrayStreamSetting {
             return
         }
         if (net != "xhttp") return
+        // Xray refuses brutal on XHTTP whether or not it dials over h3.
+        val quic = xrayValue(finalmask, "quicParams", true) as? JsonObject ?: JsonObject()
+        if (xrayLower(xrayValue(quic, "congestion", false) as? String ?: "") == "brutal") {
+            issues.addIssue(Severity.Error, root + "finalmask.quicParams.congestion", vtr(R.string.validation_xray_brutal_hysteria_only))
+        }
         val x = xhttp
         val extra = root + "xhttpSettings.extra."
         issues.addIssue(Severity.Error, root + "xhttpSettings.mode", XrayChecks.xrayXHTTPMode(x.mode), x.mode)
         issues.addIssue(Severity.Error, extra + "headers", XrayChecks.xrayHeadersHost(x.headers))
-        issues.addIssue(Severity.Error, extra + "xPaddingBytes", XrayChecks.xrayXPaddingBytes(x.xPaddingBytes), x.xPaddingBytes)
-        issues.addIssue(Severity.Error, extra + "xPaddingMethod", XrayChecks.xrayPaddingMethod(x.xPaddingMethod), x.xPaddingMethod)
-        issues.addIssue(Severity.Error, extra + "xPaddingPlacement", XrayChecks.xrayPaddingPlacement(x.xPaddingPlacement), x.xPaddingPlacement)
-        issues.addIssue(Severity.Error, extra + "uplinkHTTPMethod", XrayChecks.xrayUplinkMethod(x.uplinkHTTPMethod, x.mode), x.uplinkHTTPMethod)
-        issues.addIssue(Severity.Warning, extra + "uplinkHTTPMethod", Validation.httpToken(x.uplinkHTTPMethod), x.uplinkHTTPMethod)
-        issues.addIssue(
-            Severity.Error, extra + "uplinkDataPlacement",
-            XrayChecks.xrayUplinkDataPlacement(x.uplinkDataPlacement, x.mode), x.uplinkDataPlacement,
-        )
-        issues.addIssue(Severity.Error, extra + "sessionIDPlacement", XrayChecks.xrayMetaPlacement(x.sessionIDPlacement), x.sessionIDPlacement)
-        issues.addIssue(Severity.Error, extra + "seqPlacement", XrayChecks.xrayMetaPlacement(x.seqPlacement), x.seqPlacement)
-        issues.addIssue(Severity.Error, extra + "sessionIDTable", XrayChecks.xraySessionId(x.sessionIDTable, x.sessionIDLength))
-        if (x.serverMaxHeaderBytes < 0) {
-            issues.addIssue(
-                Severity.Error, extra + "serverMaxHeaderBytes",
-                Validation.int(x.serverMaxHeaderBytes.toString(), 0, Int.MAX_VALUE.toLong()),
-            )
-        }
-        for ((name, value) in listOf(
-            "sessionIDLength" to x.sessionIDLength,
-            "uplinkChunkSize" to x.uplinkChunkSize,
-            "scMaxEachPostBytes" to x.scMaxEachPostBytes,
-            "scMinPostsIntervalMs" to x.scMinPostsIntervalMs,
-            "scStreamUpServerSecs" to x.scStreamUpServerSecs,
-            "xmux.maxConcurrency" to x.maxConcurrency,
-            "xmux.maxConnections" to x.maxConnections,
-            "xmux.cMaxReuseTimes" to x.cMaxReuseTimes,
-            "xmux.hMaxRequestTimes" to x.hMaxRequestTimes,
-            "xmux.hMaxReusableSecs" to x.hMaxReusableSecs,
-        )) {
-            issues.addIssue(Severity.Error, extra + name, XrayChecks.xrayInt32Range(value), value)
-        }
-        issues.addIssue(Severity.Error, extra + "xmux.maxConnections", XrayChecks.xrayXmuxExclusive(x.maxConnections, x.maxConcurrency))
+        x.validateExtra(issues, extra)
         XrayChecks.xrayXHTTPDownloadLeg(
             issues, "",
             jsonObjectOf("streamSettings" to jsonObjectOf("network" to "xhttp", "xhttpSettings" to xhttp.exportToJson())),
@@ -2581,44 +2482,41 @@ class XrayStreamSetting {
     }
 }
 
-// xrayWS / xrayHttpUpgrade ParseFromClash: the `ws-opts` block; a `?ed=` suffix on the path is the early-data size.
-private class ClashWsOptions(proxy: ClashProxy) {
-    var path: String? = null
-    var ed: Int? = null
-    var host: String? = null
-    val headers = ArrayList<String>()
-
-    init {
-        val ws = proxy.obj("ws-opts")
-        val wsPath = ws.string("path")
-        if (wsPath.isNotEmpty()) {
-            if (wsPath.contains("?ed=")) {
-                val parts = wsPath.split("?ed=")
-                path = parts[0]
-                ed = QtStrings.toInt(parts[1])
-            } else {
-                path = wsPath
-            }
-        }
-        // clashWsHeaders: Host goes to the host field (Xray httpupgrade refuses it inside headers, ws deprecates it
-        // there); mihomo sends it as the HTTP Host and uses servername only for the SNI.
-        var headerHost = ""
-        for ((key, value) in ws.stringMap("headers")) {
-            if (key.equals("host", ignoreCase = true)) {
-                if (headerHost.isEmpty()) headerHost = value
-                continue
-            }
-            headers.add(key)
-            headers.add(value)
-        }
-        val servername = proxy.string("servername")
-        host = if (headerHost.isNotEmpty()) headerHost else servername.ifEmpty { null }
+/** addXPaddingFields (xrayStreamSetting.cpp). */
+private fun addClashPadding(extra: JsonObject, opts: ClashProxy) {
+    if (opts.bool("x-padding-obfs-mode")) extra["xPaddingObfsMode"] = true
+    for ((key, name) in listOf(
+        "x-padding-key" to "xPaddingKey", "x-padding-header" to "xPaddingHeader",
+        "x-padding-placement" to "xPaddingPlacement", "x-padding-method" to "xPaddingMethod",
+    )) {
+        val value = opts.string(key)
+        if (value.isNotEmpty()) extra[name] = value
     }
 }
 
-// buildDownloadSettingsObject (xrayStreamSetting.cpp): the Clash `download-settings` block as the Xray downloadSettings
-// object the profile stores as compact JSON. mihomo takes every unset value from the proxy itself, and its download leg
-// copies the whole upload XHTTP config, whose [extra] this starts from.
+/** buildXmuxObject (xrayStreamSetting.cpp): the `reuse-settings` of [opts], itself at [at]. */
+private fun clashXmux(opts: ClashProxy, at: String): JsonObject {
+    val reuse = opts.obj("reuse-settings")
+    val xmux = JsonObject()
+    for ((key, name) in listOf(
+        "max-concurrency" to "maxConcurrency", "max-connections" to "maxConnections", "c-max-reuse-times" to "cMaxReuseTimes",
+        "h-max-request-times" to "hMaxRequestTimes", "h-max-reusable-secs" to "hMaxReusableSecs",
+    )) {
+        val value = reuse.string(key)
+        if (value.isNotEmpty()) xmux[name] = value
+    }
+    val period = QtStrings.trimmed(reuse.string("h-keep-alive-period"))
+    if (period.isNotEmpty() &&
+        acceptOptional(at + "reuse-settings.h-keep-alive-period", Validation.int(period, Long.MIN_VALUE, Long.MAX_VALUE), period)
+    ) {
+        xmux["hKeepAlivePeriod"] = QtStrings.toLong(period)
+    }
+    return xmux
+}
+
+// buildDownloadSettingsObject (xrayStreamSetting.cpp): the Clash `download-settings` block as Xray's downloadSettings.
+// mihomo takes every unset value from the proxy itself, and its download leg copies the whole upload XHTTP config, whose
+// [extra] this starts from.
 private fun clashDownloadSettings(proxy: ClashProxy, extra: JsonObject): JsonObject {
     val opts = proxy.obj("xhttp-opts")
     val settings = opts.obj("download-settings")
@@ -2632,6 +2530,8 @@ private fun clashDownloadSettings(proxy: ClashProxy, extra: JsonObject): JsonObj
 
     val proxyReality = proxy.obj("reality-opts")
     val uploadReality = proxyTls && proxyReality.string("public-key").isNotEmpty()
+    // The upload leg has already checked the TLS values it lends.
+    val uploadTls = proxyTls && !uploadReality
     val ownReality = settings.present("reality-opts")
     // The upload leg uses its REALITY options only with tls on.
     val downloadReality = when {
@@ -2666,14 +2566,11 @@ private fun clashDownloadSettings(proxy: ClashProxy, extra: JsonObject): JsonObj
         }
         val at = "xhttp-opts.download-settings.reality-opts."
         val shortId = downloadReality.string("short-id").trim()
-        val publicKey: String
+        val publicKey = importRealityPublicKey(rawPublicKey)
+        // The upload leg has already reported and checked the key it lends.
         if (ownReality) {
-            publicKey = importRealityPublicKey(rawPublicKey, at + "public-key")
             TlsChecks.realityPublicKey(publicKey, true).let { if (it.isNotEmpty()) ParseDiag.error(at + "public-key", it) }
             TlsChecks.realityShortId(shortId).let { if (it.isNotEmpty()) ParseDiag.error(at + "short-id", it) }
-        } else {
-            // The upload leg has already reported and checked the key it lends.
-            publicKey = unreported { importRealityPublicKey(rawPublicKey, at + "public-key") }
         }
         reality["publicKey"] = publicKey
         if (shortId.isNotEmpty()) reality["shortId"] = shortId
@@ -2682,7 +2579,7 @@ private fun clashDownloadSettings(proxy: ClashProxy, extra: JsonObject): JsonObj
         obj["security"] = "tls"
         val tls = JsonObject()
         if (serverName.isNotEmpty()) tls["serverName"] = Hosts.toAceHost(serverName)
-        val ownAlpn = settings.node.isString("alpn") || settings.node.isArray("alpn")
+        val ownAlpn = settings.isString("alpn") || settings.isList("alpn")
         val alpn = JsonArray()
         for (item in if (ownAlpn) settings.strings("alpn") else proxy.strings("alpn")) {
             val protocol = item.trim()
@@ -2699,18 +2596,28 @@ private fun clashDownloadSettings(proxy: ClashProxy, extra: JsonObject): JsonObj
         val pin = (if (ownPin) settings.string("fingerprint") else proxy.string("fingerprint")).trim()
         if (pin.isNotEmpty()) {
             tls["pinnedPeerCertSha256"] = pin
-            // An inherited pin on a TLS upload leg is already checked there by validate.
-            val uploadPinned = proxyTls && !uploadReality
             val message = XrayChecks.xrayPinnedSha256(pin)
-            if (message.isNotEmpty() && (ownPin || !uploadPinned)) {
+            if (message.isNotEmpty() && (ownPin || !uploadTls)) {
                 ParseDiag.error(if (ownPin) "xhttp-opts.download-settings.fingerprint" else "fingerprint", message)
             }
         }
+        // A TLS upload leg has already read, and reported, the proxy's own values.
+        fun <T> inherited(read: () -> T): T = if (uploadTls) unreported(read) else read()
+        val insecure = if (settings.present("skip-cert-verify")) settings.bool("skip-cert-verify") else inherited { proxy.bool("skip-cert-verify") }
+        if (insecure) tls["allowInsecure"] = true
+        val certName = (if (settings.present("name-cert-verify")) settings.string("name-cert-verify") else proxy.string("name-cert-verify")).trim()
+        if (certName.isNotEmpty()) tls["verifyPeerCertByName"] = certName
+        val echList = if (settings.present("ech-opts")) {
+            clashEchConfigList(settings.obj("ech-opts"), "xhttp-opts.download-settings.ech-opts.config", true)
+        } else {
+            inherited { clashEchConfigList(proxy.obj("ech-opts"), "ech-opts.config", !uploadTls) }
+        }
+        if (echList.isNotEmpty()) tls["echConfigList"] = echList
         obj["tlsSettings"] = tls
     }
 
     val xhttp = JsonObject()
-    val host = if (settings.present("host")) settings.string("host") else opts.string("host")
+    val host = (if (settings.present("host")) settings.string("host") else opts.string("host")).trim()
     if (host.isNotEmpty()) xhttp["host"] = Hosts.toAceHost(host)
     val path = if (settings.present("path")) settings.string("path") else opts.string("path")
     if (path.isNotEmpty()) xhttp["path"] = path
@@ -2721,29 +2628,12 @@ private fun clashDownloadSettings(proxy: ClashProxy, extra: JsonObject): JsonObj
         for ((key, value) in settings.stringMap("headers")) {
             // Xray refuses a Host header; it is the host field.
             if (!key.equals("host", ignoreCase = true)) headers[key] = value
-            else if (!xhttp.contains("host") && value.isNotEmpty()) xhttp["host"] = Hosts.toAceHost(value)
+            else if (!xhttp.contains("host") && value.isNotBlank()) xhttp["host"] = Hosts.toAceHost(value.trim())
         }
         if (headers.isEmpty()) extra.remove("headers") else extra["headers"] = headers
     }
-    if (settings.bool("x-padding-obfs-mode")) extra["xPaddingObfsMode"] = true
-    for ((key, jsonKey) in listOf(
-        "x-padding-key" to "xPaddingKey", "x-padding-header" to "xPaddingHeader",
-        "x-padding-placement" to "xPaddingPlacement", "x-padding-method" to "xPaddingMethod",
-    )) {
-        val value = settings.string(key)
-        if (value.isNotEmpty()) extra[jsonKey] = value
-    }
-    val reuse = settings.obj("reuse-settings")
-    val xmux = JsonObject()
-    for ((key, jsonKey) in listOf(
-        "max-concurrency" to "maxConcurrency", "max-connections" to "maxConnections", "c-max-reuse-times" to "cMaxReuseTimes",
-        "h-max-request-times" to "hMaxRequestTimes", "h-max-reusable-secs" to "hMaxReusableSecs",
-    )) {
-        val value = reuse.string(key)
-        if (value.isNotEmpty()) xmux[jsonKey] = value
-    }
-    val keepAlivePeriod = reuse.string("h-keep-alive-period")
-    if (keepAlivePeriod.isNotEmpty()) xmux["hKeepAlivePeriod"] = QtStrings.toLong(keepAlivePeriod)
+    addClashPadding(extra, settings)
+    val xmux = clashXmux(settings, "xhttp-opts.download-settings.")
     if (xmux.isNotEmpty()) extra["xmux"] = xmux
     if (extra.isNotEmpty()) xhttp["extra"] = extra
     obj["xhttpSettings"] = xhttp

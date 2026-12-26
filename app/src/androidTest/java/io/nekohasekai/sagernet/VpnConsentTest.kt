@@ -53,7 +53,7 @@ class VpnConsentTest {
             GroupRepo.all().firstOrNull() ?: GroupRepo.add(ProxyGroup(name = "Default"))
         }
         val directProfile = runBlocking {
-            assertEquals(1, SubscriptionClient.importText(profileLink("BeforeConsent"), group.id).count)
+            assertEquals(1, importViaCore(profileLink("BeforeConsent"), group.id, beforeCount = 0))
             assertSubscriptionImport()
             DataStore.currentRouteId = OfficialRoutePresets.activate(OfficialRoutePresets.ID_DEFAULT).id
             ProfileManager.createProfile(group.id, Direct().apply { name = "CI VPN tunnel" })
@@ -102,11 +102,25 @@ class VpnConsentTest {
                     device.wait(Until.findObject(By.res(context.packageName, "btn_start_stop")), 10_000))
 
                 runBlocking {
-                    assertEquals(1, SubscriptionClient.importText(profileLink("AfterConsent"), group.id).count)
+                    val before = SagerDatabase.proxyDao.getByGroup(group.id).size
+                    assertEquals(1, importViaCore(profileLink("AfterConsent"), group.id, beforeCount = before))
                 }
             } finally {
                 SagerNet.stopService()
             }
+        }
+    }
+
+    private suspend fun importViaCore(link: String, groupId: Long, beforeCount: Int): Int {
+        val tempFile = java.io.File(context.cacheDir, "vpn-consent-${System.nanoTime()}.txt")
+        return try {
+            tempFile.writeText(link)
+            io.nekohasekai.sagernet.bg.CoreServiceClient.call {
+                it.importFiles(arrayOf(tempFile.absolutePath), groupId, arrayOf("consent.txt"))
+            }
+            SagerDatabase.proxyDao.getByGroup(groupId).size - beforeCount
+        } finally {
+            tempFile.delete()
         }
     }
 

@@ -3,8 +3,9 @@ package io.nekohasekai.sagernet.renown.health
 import android.os.SystemClock
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.bg.BaseService
-import io.nekohasekai.sagernet.bg.proto.exitsThroughVpn
 import io.nekohasekai.sagernet.bg.proto.urlTestCurrent
+import io.nekohasekai.sagernet.database.StoredProfiles
+import io.nekohasekai.sagernet.outbound.config.exitsThroughVpn
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.Logs
 import kotlinx.coroutines.CoroutineScope
@@ -191,7 +192,8 @@ class TunnelHealthMonitor(
                         proxy.core,
                         DataStore.testUrl,
                         DataStore.urlTestTimeoutMs.coerceAtMost(8_000),
-                        exitsThroughVpn(proxy.profile),
+                        StoredProfiles().exitsThroughVpn(proxy.profile.id),
+                        DataStore.urlTestCheckStall,
                     )
                     latency > 0
                 }.getOrDefault(false)

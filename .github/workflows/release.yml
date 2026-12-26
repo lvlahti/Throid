@@ -13,7 +13,7 @@ jobs:
     name: Build & Publish Tagged Release
     runs-on: ubuntu-24.04
     env:
-      GO_VERSION: "1.27.4"
+      GO_VERSION: "1.27.5"
       NDK_VERSION: "28.2.13676358"
       GOMOBILE_VERSION: "v0.1.13"
 
@@ -37,7 +37,7 @@ jobs:
           git -C "$THRONE_DIR" checkout -q --detach FETCH_HEAD
           echo "ref=$REF" >> "$GITHUB_OUTPUT"
           echo "dir=$THRONE_DIR" >> "$GITHUB_OUTPUT"
-          echo "script_sha=$(sha256sum "$THRONE_DIR/script/build_android.sh" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "script_sha=$(sha256sum "$THRONE_DIR/script/build_android.sh" "$THRONE_DIR/script/go_core.sh" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Cache ThroneCore AAR and schema
         id: core-cache
@@ -77,10 +77,10 @@ jobs:
           go install "github.com/sagernet/gomobile/cmd/gobind@${GOMOBILE_VERSION}"
           export PATH="$(go env GOPATH)/bin:$PATH"
           DEST="$GITHUB_WORKSPACE/app/libs" bash script/build_android.sh
-          TAGS=$(sed -n 's/^TAGS="\(.*\)"$/\1/p' script/build_android.sh)
+          source script/go_core.sh
           OUT="$GITHUB_WORKSPACE/app/src/main/assets/schema/sing-box.json"
           mkdir -p "$(dirname "$OUT")"
-          (cd core && CGO_ENABLED=0 go run -trimpath -ldflags=-checklinkname=0 -tags "$TAGS,with_purego" ./cmd/schemagen -o "$OUT")
+          (cd core && CGO_ENABLED=0 go run -trimpath -ldflags=-checklinkname=0 -tags "$CORE_ANDROID_TAGS,with_purego" ./cmd/schemagen -o "$OUT")
 
       - name: Fetch bundled route profiles and dashboard assets
         run: |
@@ -89,6 +89,7 @@ jobs:
           rm -rf "$ROUTES" && mkdir -p "$ROUTES/profile"
           curl -fsSL --retry 3 -o "$ROUTES/srslist.h" https://raw.githubusercontent.com/throneproj/routeprofiles/rule-set/srslist.h
           curl -fsSL --retry 3 https://codeload.github.com/throneproj/routeprofiles/tar.gz/refs/heads/profile | tar -xz --strip-components=1 -C "$ROUTES/profile"
+          bash buildScript/fetch_rulesets.sh app/src/main/assets/rule-sets "$ROUTES/srslist.h"
 
           DASH="app/src/main/assets/sb-dashboard"
           rm -rf "$DASH" && mkdir -p "$DASH"

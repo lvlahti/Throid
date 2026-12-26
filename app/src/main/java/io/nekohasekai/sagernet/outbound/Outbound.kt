@@ -4,23 +4,26 @@ import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.outbound.common.DialFields
 import io.nekohasekai.sagernet.outbound.common.Multiplex
 import io.nekohasekai.sagernet.outbound.common.QuicFields
+import io.nekohasekai.sagernet.outbound.common.TLS_FRAGMENT_DISORDER
+import io.nekohasekai.sagernet.outbound.common.TLS_FRAGMENT_SEGMENT
 import io.nekohasekai.sagernet.outbound.common.TLS_UNSAFE_FINGERPRINT
 import io.nekohasekai.sagernet.outbound.common.Tls
 import io.nekohasekai.sagernet.outbound.common.Transport
-import io.nekohasekai.sagernet.outbound.common.XrayMultiplex
 import io.nekohasekai.sagernet.outbound.common.XrayStreamSetting
 import io.nekohasekai.sagernet.outbound.import.ClashProxy
 import io.nekohasekai.sagernet.outbound.json.JsonObject
 import io.nekohasekai.sagernet.outbound.json.jsonObjectOf
 import io.nekohasekai.sagernet.outbound.link.Base64Strict
 import io.nekohasekai.sagernet.outbound.link.Hosts
-import io.nekohasekai.sagernet.outbound.link.LinkBuilder
 import io.nekohasekai.sagernet.outbound.link.LinkParser
 import io.nekohasekai.sagernet.outbound.link.ParsedLink
+import io.nekohasekai.sagernet.outbound.types.Http
 import io.nekohasekai.sagernet.outbound.types.Masque
+import io.nekohasekai.sagernet.outbound.types.MasqueClient
 import io.nekohasekai.sagernet.outbound.types.Naive
 import io.nekohasekai.sagernet.outbound.types.TrustTunnel
 import io.nekohasekai.sagernet.validation.Issue
+import io.nekohasekai.sagernet.validation.ParseDiag
 import io.nekohasekai.sagernet.validation.Severity
 import io.nekohasekai.sagernet.validation.Validation
 import io.nekohasekai.sagernet.validation.addIssue
@@ -113,6 +116,8 @@ object OutboundChecks {
     private fun dialsTcp(out: Outbound): Boolean {
         // warpmasque falls back to HTTP/2 over TCP unless that is turned off.
         if (out is Masque) return out.http_version == 2 || !out.disable_version_fallback
+        if (out is MasqueClient) return out.dialsTcp()
+        if (out is Http) return out.version != 3 || !out.disable_version_fallback
         if (out.hasQuic()) return false
         if (out is TrustTunnel) return !out.quic
         if (out is Naive) return !out.quic
@@ -124,7 +129,18 @@ object OutboundChecks {
     fun customFragmentApplies(out: Outbound, ctx: BuildContext): Boolean {
         if (!out.hasTls() || ctx.fragmentImplementation != "custom") return false
         val tls = out.getTls()
-        return tls.enabled && tls.fragmentEffectivelyOn(ctx) && dialsTcp(out)
+        return tls.enabled && tls.effectiveFragment(ctx) == TLS_FRAGMENT_SEGMENT && dialsTcp(out)
+    }
+
+    /**
+     * TlsDisorderApplies (Outbound.cpp): whether the core dials [out] with TLS disorder, which needs a direct TCP
+     * connection: the base build drops tcp_fast_open for it, and it fails behind another proxy.
+     */
+    @JvmStatic
+    fun tlsDisorderApplies(out: Outbound, ctx: BuildContext): Boolean {
+        if (!out.hasTls() || out.limitedTls()) return false
+        val tls = out.getTls()
+        return tls.enabled && tls.effectiveFragment(ctx) == TLS_FRAGMENT_DISORDER && dialsTcp(out)
     }
 }
 
@@ -142,6 +158,14 @@ fun displayTransportName(type: String): String = when (type) {
 
 /** Outbound.h:15 vPacketEncoding, shared by vmess and vless. */
 val vPacketEncoding = listOf("", "packetaddr", "xudp")
+
+/** ImportPacketEncoding (utils.cpp): Throne's own links write none for the empty encoding; an unknown one is reported. */
+fun importPacketEncoding(raw: String): String {
+    val value = QtStrings.trimmed(raw)
+    if (value == "none" || value in vPacketEncoding) return value.removePrefix("none")
+    ParseDiag.warn("packet_encoding", vtr(R.string.validation_vmess_packet_encoding_unknown), value)
+    return ""
+}
 
 /**
  * The `outbound` base class (include/configs/common/Outbound.h, src/configs/common/Outbound.cpp).
@@ -194,8 +218,8 @@ abstract class Outbound(@JvmField var type: String) {
      */
     fun effectiveSecurity(skipCert: Boolean): SecurityInfo {
         var info = security()
-        // Only TLS::Build injects skip_cert: naive builds its own TLS object, and custom JSON passes through untouched.
-        if (info.caVerified && hasTls() && !limitedTls() && skipCert) {
+        // TLS::Build and xrayTLS::Build inject skip_cert: naive builds its own TLS object, and custom JSON passes through untouched.
+        if (info.caVerified && (isXray() || (hasTls() && !limitedTls())) && skipCert) {
             info = info.copy(label = "Compromised", level = SecurityLevel.Weak, compromised = true)
         }
         if (!info.isDangerous) return info
@@ -217,7 +241,7 @@ abstract class Outbound(@JvmField var type: String) {
             // TLS::Build emits nothing while TLS is off, Reality included.
             if (tls.enabled || mustTls()) {
                 return when {
-                    tls.reality.enabled -> SecurityInfo("Reality", transport, SecurityLevel.Secure)
+                    tls.reality.enabled && !dropsReality() -> SecurityInfo("Reality", transport, SecurityLevel.Secure)
                     // The core checks a pinned certificate or key in place of the CA chain, insecure or not.
                     tls.certificate_sha256.isNotEmpty() || tls.certificate_public_key_sha256.isNotEmpty() ->
                         SecurityInfo("TLS", transport, SecurityLevel.Secure)
@@ -230,23 +254,22 @@ abstract class Outbound(@JvmField var type: String) {
     }
 
     open fun isXray(): Boolean = false
-    open fun isExtraCore(): Boolean = false
     open fun isXrayFullConfig(): Boolean = false
     open fun hasMux(): Boolean = false
     open fun hasTransport(): Boolean = false
     open fun hasTls(): Boolean = false
     open fun mustTls(): Boolean = false
     open fun limitedTls(): Boolean = false
+
+    /** DropsReality (Outbound.h): build sends plain TLS even when the profile holds a REALITY key. */
+    open fun dropsReality(): Boolean = false
     open fun hasQuic(): Boolean = false
     open fun getTls(): Tls = Tls()
     open fun getQuic(): QuicFields = QuicFields()
     open fun getTransport(): Transport = Transport()
     open fun getMux(): Multiplex = Multiplex()
     open fun getXrayStream(): XrayStreamSetting = XrayStreamSetting()
-    open fun getXrayMultiplex(): XrayMultiplex = XrayMultiplex()
     open fun isEndpoint(): Boolean = false
-    open fun supportsCredentialStrip(): Boolean = false
-    open fun stripCredentials() {}
     open fun buildXray(ctx: BuildContext): BuildResult = BuildResult(JsonObject())
 
     /** Owns the stream [getXrayStream] returns; a custom Xray outbound runs on Xray but has none. */
@@ -288,7 +311,7 @@ abstract class Outbound(@JvmField var type: String) {
                 tls.validate(issues, address, limitedTls(), ctx)
                 val fingerprint = tls.utls.fingerPrint.trim()
                 ownUtls = tls.utls.supported && tls.utls.enabled && fingerprint.isNotEmpty() && fingerprint != TLS_UNSAFE_FINGERPRINT
-                realityOn = tls.reality.enabled || tls.reality.public_key.isNotEmpty()
+                realityOn = tls.reality.enabled
             }
         }
         if (hasTransport()) getTransport().validate(issues, tlsOn, ownUtls, realityOn)
@@ -305,23 +328,19 @@ abstract class Outbound(@JvmField var type: String) {
      * The build errors the desktop's shared blocks return (outbound::Build's fragment settings, Reality::Build's short
      * ID), checked once here instead of in every type's build. Empty when the profile builds.
      */
-    fun sharedBuildError(ctx: BuildContext): String {
+    fun sharedBuildError(ctx: BuildContext, built: JsonObject): String {
         if (OutboundChecks.customFragmentApplies(this, ctx)) {
             OutboundChecks.fragmentSettingsError(ctx).let { if (it.isNotEmpty()) return it }
         }
-        // Masque drops the Reality block and naive builds its own TLS object, so neither returns its error.
-        if (hasTls() && this !is Masque && !limitedTls()) {
-            val tls = getTls()
-            if (tls.enabled || mustTls()) return tls.reality.buildError()
-        }
-        return ""
+        // Naive, MASQUE and what dials over QUIC are built without the Reality block.
+        return if (built.obj("tls").contains("reality")) getTls().reality.buildError() else ""
     }
 
     /** [build] with [sharedBuildError]: what the config generator and the validator call. */
     fun buildChecked(ctx: BuildContext): BuildResult {
         val result = build(ctx)
         if (!result.ok) return result
-        val error = sharedBuildError(ctx)
+        val error = sharedBuildError(ctx, result.json)
         return if (error.isEmpty()) result else BuildResult(result.json, error)
     }
 
@@ -336,16 +355,12 @@ abstract class Outbound(@JvmField var type: String) {
     open fun parseFromLink(link: String): Boolean = parseFromLink(LinkParser.parse(link))
 
     /**
-     * outbound::ParseFromLink (Outbound.cpp) on an already parsed link: port (0 when absent or invalid),
+     * outbound::ParseFromLink (Outbound.cpp) on an already parsed link: port (0 when absent),
      * name from the fragment, the ACE host, and the dial fields. Subclasses call this with the link they parsed.
      */
     protected open fun parseFromLink(url: ParsedLink): Boolean {
-        if (!url.isValid) {
-            if (!url.invalidPortOnly) return false
-            serverPort = 0
-        } else {
-            serverPort = url.port(0)
-        }
+        if (!url.isValid) return false
+        serverPort = url.port(0)
         url.fragment?.let { name = it }
         server = url.host
         // The core reads an IPv6 zone after a plain '%'; "%25" belongs to the URI form only (LinkParser decoded the zone).
@@ -378,8 +393,8 @@ abstract class Outbound(@JvmField var type: String) {
         return true
     }
 
-    /** outbound::ExportToLink (Outbound.cpp:111-116): only the dial-field query items; types build a full URL. */
-    open fun exportToLink(): String = LinkBuilder.formatQuery(baseLinkQuery())
+    /** The share link, "" for the types that have no link format. */
+    open fun exportToLink(): String = ""
 
     /** The dial-field query items every type appends last (mergeUrlQuery(query, outbound::ExportToLink())). */
     protected fun baseLinkQuery(): List<Pair<String, String>> = dial.exportToLink()
@@ -436,6 +451,7 @@ abstract class Outbound(@JvmField var type: String) {
                 "sleep" to OutboundChecks.fragmentSleep(ctx),
             )
         }
+        if (OutboundChecks.tlsDisorderApplies(this, ctx)) obj.remove("tcp_fast_open")
         return obj
     }
 }

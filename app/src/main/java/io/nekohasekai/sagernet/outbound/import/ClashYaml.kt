@@ -17,6 +17,7 @@ import org.yaml.snakeyaml.events.MappingStartEvent
 import org.yaml.snakeyaml.events.NodeEvent
 import org.yaml.snakeyaml.events.ScalarEvent
 import org.yaml.snakeyaml.events.SequenceStartEvent
+import org.yaml.snakeyaml.inspector.TagInspector
 import org.yaml.snakeyaml.nodes.MappingNode
 import org.yaml.snakeyaml.nodes.Node
 import org.yaml.snakeyaml.nodes.NodeId
@@ -35,19 +36,23 @@ import java.util.Locale
 /** The Clash YAML document reduced to its `proxies` sequence, each entry as a [JsonObject] tree. */
 object ClashYaml {
 
-    /**
-     * Parser::clash (SubscriptionParser.cpp:415-442): null when the document is not a mapping with a `proxies`
-     * sequence; the entries are returned untyped, [ClashProxy] applies the desktop's field conversions. YAML
-     * errors propagate as exceptions (the caller reports them like the desktop's "YAML Exception" warning).
-     */
-    @JvmStatic
-    fun proxies(text: String): List<JsonObject>? = document(text).proxies
+    /** The parsed document: [proxies] null without a `proxies` sequence; [proxyProviders] null without a `proxy-providers` key. */
+    class Document(@JvmField val proxies: List<JsonObject>?, @JvmField val mapping: Boolean, @JvmField val proxyProviders: List<ProxyProvider>?)
 
-    /** The parsed document: [proxies] null without a `proxies` sequence; [proxyProviders] whether the mapping lists `proxy-providers`. */
-    class Document(@JvmField val proxies: List<JsonObject>?, @JvmField val mapping: Boolean, @JvmField val proxyProviders: Boolean)
+    /** clash::proxyProvider: an entry of the top-level proxy-providers mapping, named by its key. */
+    class ProxyProvider(@JvmField val name: String, @JvmField val type: String, @JvmField val url: String)
+
+    /** ReadProxyProviders (clash.cpp): in key order; anything but a mapping lists none. Provider fields fold case only. */
+    private fun readProxyProviders(value: Any?): List<ProxyProvider> {
+        val providers = convert(value) as? JsonObject ?: return emptyList()
+        return providers.keys().sorted().map { name ->
+            val provider = ClashProxy(providers[name] as? JsonObject ?: JsonObject(), ClashProxy.KeyMatch.Case)
+            ProxyProvider(name, provider.string("type"), provider.string("url"))
+        }
+    }
 
     /**
-     * [proxies] with what Parser::clash reports about a document without proxies. YAML errors propagate as exceptions.
+     * The config's proxies with what Parser::clash reports about a document without proxies. YAML errors propagate as exceptions.
      * Like the desktop's fkYAML, only the first document of a stream is read, plain scalars take fkYAML's types and a
      * repeated mapping key fails. A plain mapping is read one top-level value, and one sequence item, at a time; a
      * document with anchors, explicit tags, a top-level merge key or another root is composed whole, and its root's
@@ -74,12 +79,19 @@ object ClashYaml {
 
     private const val MAX_NESTING_DEPTH = 64
 
-    /** Yaml(SafeConstructor()).load of the first document: the same Composer and LoaderOptions, so aliases and their limit are unchanged. */
+    /**
+     * SnakeYAML 2 refuses documents past 3 MB and unknown `!!` tags by default; fkYAML reads both, the text is already in
+     * memory and no tag ever instantiates a class here. The alias and nesting limits stay at their defaults.
+     */
+    private fun loaderOptions() = LoaderOptions().apply {
+        codePointLimit = Int.MAX_VALUE
+        tagInspector = TagInspector { true }
+    }
+
+    /** Yaml(SafeConstructor(options)).load of the first document: the same Composer, so aliases and their limit are unchanged. */
     private fun loadWhole(text: String): Document {
-        val options = LoaderOptions().apply {
-            maxAliasesForCollections = 50
-        }
-        val composer = Composer(NonSpecificTag(ParserImpl(StreamReader(text), false)), FkResolver(), options)
+        val options = loaderOptions()
+        val composer = Composer(NonSpecificTag(ParserImpl(StreamReader(text), options)), FkResolver(), options)
         val root = if (composer.checkNode()) composer.node else null
         val constructor = NodeConstructor()
         if (root is MappingNode && root.tag == Tag.MAP && !root.isTwoStepsConstruction) return constructor.readRoot(root)
@@ -87,8 +99,9 @@ object ClashYaml {
     }
 
     private fun rootDocument(data: Any?): Document {
-        val root = data as? Map<*, *> ?: return Document(null, false, false)
-        return Document((root["proxies"] as? List<*>)?.let(::convertEntries), true, root.containsKey("proxy-providers"))
+        val root = data as? Map<*, *> ?: return Document(null, false, null)
+        val providers = if (root.containsKey("proxy-providers")) readProxyProviders(root["proxy-providers"]) else null
+        return Document((root["proxies"] as? List<*>)?.let(::convertEntries), true, providers)
     }
 
     /** Each entry is released once converted, so the maps and their JsonObjects are never all alive together. */
@@ -150,7 +163,7 @@ object ClashYaml {
             when (tag) {
                 Tag.NULL -> if (value.isEmpty() || value in FkScalars.NULLS) return null
                 Tag.BOOL -> FkScalars.bool(value)?.let { return it }
-                Tag.INT -> FkScalars.integer(value, node.isResolved)?.let { return it }
+                Tag.INT -> FkScalars.integer(value, node.tag === FkScalars.IMPLICIT_INT)?.let { return it }
                 else -> FkScalars.float(value)?.let { return it }
             }
             throw ScalarFailure(node, problem)
@@ -158,7 +171,7 @@ object ClashYaml {
     }
 
     /** SafeConstructor over one node at a time, each as a document of its own, with fkYAML's scalar conversions. */
-    private class NodeConstructor : SafeConstructor() {
+    private class NodeConstructor : SafeConstructor(loaderOptions()) {
         init {
             // fkYAML refuses a repeated mapping key ("Detected duplication in mapping keys").
             isAllowDuplicateKeys = false
@@ -196,11 +209,11 @@ object ClashYaml {
             flattenMapping(root)
             if (root.value.any { it.keyNode.isTwoStepsConstruction }) return rootDocument(constructNode(root))
             var proxies: Any? = null
-            var proxyProviders = false
+            var proxyProviders: List<ProxyProvider>? = null
             for (tuple in root.value) {
                 val key = constructNode(tuple.keyNode)
                 val value = constructNode(tuple.valueNode)
-                if (key == "proxies") proxies = value else if (key == "proxy-providers") proxyProviders = true
+                if (key == "proxies") proxies = value else if (key == "proxy-providers") proxyProviders = readProxyProviders(value)
             }
             return Document((proxies as? List<*>)?.let(::convertEntries), true, proxyProviders)
         }
@@ -216,6 +229,9 @@ object ClashYaml {
         private const val BOOL = 2
         private const val INT = 3
         private const val FLOAT = 4
+
+        /** Node.isResolved is gone in SnakeYAML 2: only [FkResolver] hands out this instance, so identity marks an untagged int. */
+        val IMPLICIT_INT = Tag(Tag.INT.value)
 
         val NULLS = setOf("~", "null", "Null", "NULL")
         private val TRUE = setOf("true", "True", "TRUE")
@@ -234,7 +250,7 @@ object ClashYaml {
             else -> when (scan(value)) {
                 NUL -> Tag.NULL
                 BOOL -> Tag.BOOL
-                INT -> if (integer(value, true) != null) Tag.INT else Tag.STR
+                INT -> if (integer(value, true) != null) IMPLICIT_INT else Tag.STR
                 FLOAT -> if (float(value) != null) Tag.FLOAT else Tag.STR
                 else -> Tag.STR
             }
@@ -569,8 +585,8 @@ object ClashYaml {
         }
     }
 
-    /** A top-level value: the first failure constructing it and, for `proxies`, its converted items. */
-    private class Value(@JvmField val failure: RuntimeException?, @JvmField val items: List<JsonObject>?) {
+    /** A top-level value: the first failure constructing it, for `proxies` its converted items, for `proxy-providers` the value. */
+    private class Value(@JvmField val failure: RuntimeException?, @JvmField val items: List<JsonObject>?, @JvmField val value: Any? = null) {
         companion object {
             val NONE = Value(null, null)
         }
@@ -582,9 +598,13 @@ object ClashYaml {
      * or a repeated key first, then the values of the fields.
      */
     private class StreamingRead(text: String) {
-        private val parser = ParserImpl(StreamReader(text), false)
+        private val options = loaderOptions()
+        private val parser = ParserImpl(StreamReader(text), options)
         private val resolver = FkResolver()
         private val constructor = NodeConstructor()
+
+        // Composer's nesting depth, counted the same way; past its limit the whole load fails with Composer's error.
+        private var depth = 1
 
         fun read(): Document {
             parser.getEvent()
@@ -609,7 +629,7 @@ object ClashYaml {
                     }
                 }
                 val construct = keyFailure == null
-                val value = readValue(construct, keep = construct && key == "proxies")
+                val value = readValue(construct, keep = construct && key == "proxies", keepValue = construct && key == "proxy-providers")
                 if (construct) lastField[key] = fields.size
                 fields.add(value)
             }
@@ -619,23 +639,25 @@ object ClashYaml {
             keyFailure?.let { throw it }
             for (field in fields) field.failure?.let { throw it }
             val proxies = lastField["proxies"]?.let { fields[it].items }
-            return Document(proxies, true, "proxy-providers" in lastField)
+            val providers = lastField["proxy-providers"]?.let { readProxyProviders(fields[it].value) }
+            return Document(proxies, true, providers)
         }
 
-        /** A sequence is composed and constructed item by item; [keep] converts the items into entries. */
-        private fun readValue(construct: Boolean, keep: Boolean): Value {
+        /** A sequence is composed and constructed item by item; [keep] converts the items into entries, [keepValue] keeps any other value. */
+        private fun readValue(construct: Boolean, keep: Boolean, keepValue: Boolean): Value {
             val start = parser.peekEvent()
             if (start !is SequenceStartEvent || start.tag != null || start.anchor != null) {
                 val node = compose()
                 if (!construct) return Value.NONE
                 return try {
-                    constructor.constructNode(node)
-                    Value.NONE
+                    val value = constructor.constructNode(node)
+                    if (keepValue) Value(null, null, value) else Value.NONE
                 } catch (e: RuntimeException) {
                     Value(e, null)
                 }
             }
             parser.getEvent()
+            enter()
             val items = if (keep) ArrayList<JsonObject>() else null
             var failure: RuntimeException? = null
             while (!parser.checkEvent(Event.ID.SequenceEnd)) {
@@ -649,20 +671,28 @@ object ClashYaml {
                 }
                 items?.add(toEntry(item))
             }
+            depth--
             parser.getEvent()
             return Value(failure, items)
         }
 
-        /** Composer.composeNode for a document without anchors or explicit tags, guarded against deeply nested YAML DoS. */
-        private fun compose(depth: Int = 0): Node {
-            if (depth > MAX_NESTING_DEPTH) throw IllegalArgumentException("YAML nesting depth exceeded limit ($MAX_NESTING_DEPTH)")
+        private fun enter() {
+            if (depth > options.nestingDepthLimit) throw Unsupported()
+            depth++
+        }
+
+        /** Composer.composeNode for a document without anchors or explicit tags. */
+        private fun compose(): Node {
             val event = parser.getEvent()
             // Without anchors there are no aliases: the whole path takes over before anything is shared.
             if (event is NodeEvent && event.anchor != null) throw Unsupported()
-            return composeNode(event, depth)
+            enter()
+            val node = composeNode(event)
+            depth--
+            return node
         }
 
-        private fun composeNode(event: Event, depth: Int): Node = when (event) {
+        private fun composeNode(event: Event): Node = when (event) {
             is ScalarEvent -> {
                 if (event.tag != null) throw Unsupported()
                 val tag = resolver.resolve(NodeId.scalar, event.value, event.implicit.canOmitTagInPlainScalar())
@@ -674,7 +704,7 @@ object ClashYaml {
                 val children = ArrayList<Node>()
                 val tag = resolver.resolve(NodeId.sequence, null, event.implicit)
                 val node = SequenceNode(tag, true, children, event.startMark, null, event.flowStyle)
-                while (!parser.checkEvent(Event.ID.SequenceEnd)) children.add(compose(depth + 1))
+                while (!parser.checkEvent(Event.ID.SequenceEnd)) children.add(compose())
                 node.setEndMark(parser.getEvent().endMark)
                 node
             }
@@ -685,9 +715,9 @@ object ClashYaml {
                 val tag = resolver.resolve(NodeId.mapping, null, event.implicit)
                 val node = MappingNode(tag, true, children, event.startMark, null, event.flowStyle)
                 while (!parser.checkEvent(Event.ID.MappingEnd)) {
-                    val key = compose(depth + 1)
+                    val key = compose()
                     if (key.tag == Tag.MERGE) node.setMerged(true)
-                    children.add(NodeTuple(key, compose(depth + 1)))
+                    children.add(NodeTuple(key, compose()))
                 }
                 node.setEndMark(parser.getEvent().endMark)
                 node

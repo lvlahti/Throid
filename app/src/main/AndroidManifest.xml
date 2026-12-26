@@ -239,6 +239,13 @@
                 <data android:scheme="wireguard" />
                 <data android:scheme="wg" />
                 <data android:scheme="awg" />
+                <data android:scheme="amneziawg" />
+                <data android:scheme="warp" />
+                <data android:scheme="masque" />
+                <data android:scheme="hysteria2+realm" />
+                <data android:scheme="hy2+realm" />
+                <data android:scheme="hysteria2+realm+http" />
+                <data android:scheme="hy2+realm+http" />
                 <data android:scheme="tt" />
                 <data android:scheme="dnst" />
                 <data android:scheme="slipnet" />
@@ -322,10 +329,19 @@
             android:name="io.nekohasekai.sagernet.ui.profile.MasqueSettingsActivity"
             android:configChanges="uiMode" />
         <activity
+            android:name="io.nekohasekai.sagernet.ui.profile.MasqueClientSettingsActivity"
+            android:configChanges="uiMode" />
+        <activity
             android:name="io.nekohasekai.sagernet.ui.profile.OpenVpnSettingsActivity"
             android:configChanges="uiMode" />
         <activity
             android:name="io.nekohasekai.sagernet.ui.profile.OpenConnectSettingsActivity"
+            android:configChanges="uiMode" />
+        <activity
+            android:name="io.nekohasekai.sagernet.ui.profile.Ikev2SettingsActivity"
+            android:configChanges="uiMode" />
+        <activity
+            android:name="io.nekohasekai.sagernet.ui.profile.SstpSettingsActivity"
             android:configChanges="uiMode" />
         <activity
             android:name="io.nekohasekai.sagernet.ui.profile.ChainSettingsActivity"
@@ -363,6 +379,10 @@
         <activity
             android:name="io.nekohasekai.sagernet.ui.iplist.IpListsActivity"
             android:configChanges="uiMode" />
+        <activity
+            android:name="io.nekohasekai.sagernet.ui.settings.SettingsScreenActivity"
+            android:configChanges="uiMode"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name="io.nekohasekai.sagernet.ui.iplist.IpListEditActivity"
             android:configChanges="uiMode"
@@ -411,8 +431,7 @@
             android:configChanges="uiMode"
             android:excludeFromRecents="true"
             android:label="@string/proxied_apps"
-            android:launchMode="singleTask"
-            android:parentActivityName=".ui.MainActivity" />
+            android:launchMode="singleTask" />
         <activity
             android:name="io.nekohasekai.sagernet.ui.ScannerActivity"
             android:configChanges="uiMode"
@@ -454,9 +473,12 @@
         <service
             android:name="io.nekohasekai.sagernet.bg.ProxyService"
             android:exported="false"
-            android:foregroundServiceType="systemExempted"
-            android:process=":bg"
-            tools:ignore="ForegroundServicePermission" />
+            android:foregroundServiceType="specialUse"
+            android:process=":bg">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="proxy" />
+        </service>
 
         <service
             android:name="io.nekohasekai.sagernet.bg.VpnService"
@@ -471,6 +493,22 @@
                 <action android:name="android.net.VpnService" />
             </intent-filter>
         </service>
+
+        <service
+            android:name="io.nekohasekai.sagernet.bg.RootTunService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:process=":bg">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="proxy" />
+        </service>
+
+        <!-- The root helper's calls for the other processes: only :bg binds the libsu root service. -->
+        <service
+            android:name="io.nekohasekai.sagernet.bg.root.RootBridgeService"
+            android:exported="false"
+            android:process=":bg" />
 
         <service
             android:name="io.nekohasekai.sagernet.bg.CoreService"
@@ -573,7 +611,7 @@
             android:name="androidx.room.MultiInstanceInvalidationService"
             android:process=":bg" />
 
-        <!-- Hosts RemoteCoroutineWorker (e.g. SubscriptionUpdater.UpdateTask) in the :bg process,
+        <!-- Hosts RemoteCoroutineWorker (see PeriodicJobs) in the :bg process,
              where DataStore.serviceState is maintained by BaseService -->
         <service
             android:name="androidx.work.multiprocess.RemoteWorkerService"

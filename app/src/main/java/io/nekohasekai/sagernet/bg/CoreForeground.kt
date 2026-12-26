@@ -42,7 +42,7 @@ object CoreForeground {
         this.service = null
         started = false
         foreground = false
-        if (holders.isNotEmpty()) show()
+        if (holders.isNotEmpty()) show() else runCatching { NotificationManagerCompat.from(app).cancel(NOTIFICATION_ID) }
     }
 
     @JvmOverloads
@@ -89,22 +89,13 @@ object CoreForeground {
         return Service.START_NOT_STICKY
     }
 
-    /** CoreService.onTimeout (35+): foreground time limit reached, keep going as a bound service. */
-    fun onTimeout(service: Service) = synchronized(lock) {
-        Logs.w("core service: foreground time limit reached")
-        if (foreground) runCatching { service.stopForeground(Service.STOP_FOREGROUND_DETACH) }
-        foreground = false
-        if (started) service.stopSelf()
-        started = false
-    }
-
     private fun promote(service: Service) {
         if (!started) {
             started = runCatching { service.startService(Intent(service, service.javaClass)) }
                 .onFailure { Logs.w(it) }.isSuccess
         }
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            if (Build.VERSION.SDK_INT >= 29) {
                 service.startForeground(NOTIFICATION_ID, content(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             } else {
                 service.startForeground(NOTIFICATION_ID, content())

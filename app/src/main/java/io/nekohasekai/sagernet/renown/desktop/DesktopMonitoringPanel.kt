@@ -338,6 +338,13 @@ class DesktopMonitoringPanel(
         }
     }
 
+    fun onServiceStopped() {
+        liveSpeedPoints.clear()
+        liveChart.submit(emptyList())
+        graphSummary.text = "Proxy: 0 B/s · Direct: 0 B/s"
+        lastPingLabel = "—"
+    }
+
     private fun applyExpandedState() {
         body.isVisible = expanded
         toggleBtn.text = if (expanded) "▼" else "▲"
@@ -412,8 +419,12 @@ class DesktopMonitoringPanel(
             val tail = if (lines.size > 160) lines.takeLast(160) else lines
             if (tail.isEmpty()) "No log lines match the current filter." else tail.joinToString("\n")
         }
+        val child = logScroll.getChildAt(0)
+        val wasAtBottom = child == null || (child.bottom - (logScroll.height + logScroll.scrollY)) <= 48
         logText.text = rendered
-        logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+        if (wasAtBottom) {
+            logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+        }
     }
 
     private suspend fun refreshConnections() {

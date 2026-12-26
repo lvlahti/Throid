@@ -152,18 +152,18 @@ class ConnectionsFragment : ToolbarFragment(R.layout.layout_connections), Toolba
             return
         }
 
-        val q = filterQuery.lowercase()
+        val q = filterQuery.lowercase(java.util.Locale.ROOT)
         val filtered = if (q.isEmpty()) {
             snap.connections
         } else {
             snap.connections.filter { c ->
-                c.destinationHost.lowercase().contains(q) ||
-                    c.destinationIp.lowercase().contains(q) ||
+                c.destinationHost.lowercase(java.util.Locale.ROOT).contains(q) ||
+                    c.destinationIp.lowercase(java.util.Locale.ROOT).contains(q) ||
                     c.destinationPort.contains(q) ||
-                    c.displayOutbound.lowercase().contains(q) ||
-                    c.rule.lowercase().contains(q) ||
-                    c.rulePayload.lowercase().contains(q) ||
-                    c.processPath.lowercase().contains(q)
+                    c.displayOutbound.lowercase(java.util.Locale.ROOT).contains(q) ||
+                    c.rule.lowercase(java.util.Locale.ROOT).contains(q) ||
+                    c.rulePayload.lowercase(java.util.Locale.ROOT).contains(q) ||
+                    c.processPath.lowercase(java.util.Locale.ROOT).contains(q)
             }
         }
 
@@ -171,7 +171,7 @@ class ConnectionsFragment : ToolbarFragment(R.layout.layout_connections), Toolba
             SortMode.NEWEST -> filtered.sortedByDescending { it.startEpochMs }
             SortMode.TRAFFIC -> filtered.sortedByDescending { it.totalBytes }
             SortMode.IP -> filtered.sortedWith { a, b -> IpAddressComparator.compare(a.displayIp, b.displayIp) }
-            SortMode.HOST -> filtered.sortedBy { it.displayTarget.lowercase() }
+            SortMode.HOST -> filtered.sortedBy { it.displayTarget.lowercase(java.util.Locale.ROOT) }
         }
 
         val dl = Formatter.formatShortFileSize(ctx, snap.downloadTotal)

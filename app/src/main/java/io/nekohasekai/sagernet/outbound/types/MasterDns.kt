@@ -68,10 +68,10 @@ object MasterDnsChecks {
     }
 }
 
-// RESOLVER_BALANCING_STRATEGY ids: 0 and 2 are both round robin.
+// RESOLVER_BALANCING_STRATEGY ids: 0 and 2 are both round robin; 9, common score ranking, has no core counterpart and takes its default.
 private val MASTERDNS_BALANCING_IDS = listOf(
     "round_robin", "random", "round_robin", "least_loss", "lowest_latency", "hybrid", "loss_then_latency",
-    "least_loss_top_random", "least_loss_top_round_robin",
+    "least_loss_top_random", "least_loss_top_round_robin", "least_loss",
 )
 
 private val MASTERDNS_SEPARATORS = Regex("[,;\\t\\n\\u000B\\f\\r ]+")
@@ -243,8 +243,8 @@ class MasterDns : Outbound("masterdns") {
 
     private fun writeCommon(obj: JsonObject) {
         obj["domain"] = JsonValues.stringArray(domains)
-        obj["mode"] = mode.ifEmpty { "socks5" }
-        obj["encryption_method"] = encryption_method.ifEmpty { "xor" }
+        obj["mode"] = mode
+        obj["encryption_method"] = encryption_method
         if (encryption_key.isNotEmpty()) obj["encryption_key"] = encryption_key
         if (base64_response) obj["base64_response"] = true
         if (upload_compression.isNotEmpty()) obj["upload_compression"] = upload_compression
@@ -518,8 +518,9 @@ class MasterDns : Outbound("masterdns") {
                 resolvers.ipListId = jsonIntOr(obj, "resolver_list", -1)
             }
         }
-        if (obj.contains("mode")) mode = QtStrings.trimmed(obj.string("mode")).lowercase()
-        if (obj.contains("encryption_method")) encryption_method = QtStrings.trimmed(obj.string("encryption_method")).lowercase()
+        // A blank one is the default, as in the core.
+        QtStrings.trimmed(obj.string("mode")).lowercase().let { if (it.isNotEmpty()) mode = it }
+        QtStrings.trimmed(obj.string("encryption_method")).lowercase().let { if (it.isNotEmpty()) encryption_method = it }
         encryption_key = obj.string("encryption_key")
         base64_response = obj.bool("base64_response")
         upload_compression = QtStrings.trimmed(obj.string("upload_compression")).lowercase()

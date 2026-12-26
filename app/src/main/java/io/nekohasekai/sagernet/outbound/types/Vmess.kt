@@ -8,21 +8,30 @@ import io.nekohasekai.sagernet.outbound.Outbound
 import io.nekohasekai.sagernet.outbound.QtStrings
 import io.nekohasekai.sagernet.outbound.SecurityInfo
 import io.nekohasekai.sagernet.outbound.SecurityLevel
+import io.nekohasekai.sagernet.outbound.importPacketEncoding
+import io.nekohasekai.sagernet.outbound.link.isLinkFlagOn
 import io.nekohasekai.sagernet.outbound.vPacketEncoding
 import io.nekohasekai.sagernet.outbound.common.Multiplex
+import io.nekohasekai.sagernet.outbound.common.OUTBOUND_NETWORKS
 import io.nekohasekai.sagernet.outbound.common.Tls
 import io.nekohasekai.sagernet.outbound.common.Transport
-import io.nekohasekai.sagernet.outbound.common.importTlsCipherSuites
-import io.nekohasekai.sagernet.outbound.common.importTlsFingerprint
+import io.nekohasekai.sagernet.outbound.common.importOutboundNetwork
+import io.nekohasekai.sagernet.outbound.common.reportGrpcCustomPath
 import io.nekohasekai.sagernet.outbound.common.singBoxTransportType
-import io.nekohasekai.sagernet.outbound.common.splitCipherSuites
 import io.nekohasekai.sagernet.outbound.common.tlsForTransport
+import io.nekohasekai.sagernet.outbound.common.transportForTls
+import io.nekohasekai.sagernet.outbound.json.JsonArray
 import io.nekohasekai.sagernet.outbound.json.JsonInput
 import io.nekohasekai.sagernet.outbound.json.JsonObject
+import io.nekohasekai.sagernet.outbound.json.JsonValues
 import io.nekohasekai.sagernet.outbound.link.Base64Strict
 import io.nekohasekai.sagernet.outbound.link.Hosts
 import io.nekohasekai.sagernet.outbound.link.LinkBuilder
+import io.nekohasekai.sagernet.outbound.link.LinkCodec
 import io.nekohasekai.sagernet.outbound.link.LinkParser
+import io.nekohasekai.sagernet.outbound.link.XrayOnlyLinkLayer
+import io.nekohasekai.sagernet.outbound.link.readQueryFlag
+import io.nekohasekai.sagernet.outbound.link.reportXrayOnlyLinkKeys
 import io.nekohasekai.sagernet.validation.Issue
 import io.nekohasekai.sagernet.validation.ParseDiag
 import io.nekohasekai.sagernet.validation.Severity
@@ -42,20 +51,25 @@ private fun vmessImportSecurity(raw: String): String {
     return "auto"
 }
 
-/** Throne's own links write none for the empty encoding. */
-private fun vmessImportPacketEncoding(raw: String): String {
-    val value = QtStrings.trimmed(raw)
-    if (value == "none") return ""
-    if (value in vPacketEncoding) return value
-    ParseDiag.warn("packet_encoding", vtr(R.string.validation_vmess_packet_encoding_unknown), value)
-    return ""
-}
-
-/** The entry's `tls` for TLS::ParseFromClash's readPin, read without a report: the TLS parse reports a malformed value itself. */
+/** The entry's `tls` for TLS::ParseFromClash's tlsOn, read without a report: the TLS parse reports a malformed value itself. */
 internal fun clashTlsOn(proxy: ClashProxy): Boolean = ParseDiag.scoped(ArrayList()) { proxy.bool("tls") }
 
 /** The [Tls.exportToLink] items the V2RayN fields already carry; the rest travels in `throneExtra`. */
 private val V2RAYN_TLS_KEYS = setOf("security", "sni", "allowInsecure", "alpn", "cs", "fp")
+
+/** Panels write these V2RayN keys with their share-link spelling and meaning. */
+private val V2RAYN_LINK_TLS_KEYS = listOf("sni", "alpn", "fp", "cs", "pcs", "pinSHA256", "ech", "pbk", "sid", "pqv")
+
+/** v2rayNText: generators write some V2RayN values as numbers, lists or (fm) objects. */
+private fun v2rayNText(value: Any?): String = when (value) {
+    is JsonObject -> value.toCompact()
+    is JsonArray -> value.joinToString(",") { QtStrings.trimmed(JsonValues.variantToString(it)) }
+    else -> QtStrings.trimmed(JsonValues.variantToString(value))
+}
+
+/** QUrlQuery::toString(FullyEncoded) of items added through queryLiteral: each value reads back exactly. */
+private fun literalQuery(items: List<Pair<String, String>>): String =
+    items.joinToString("&") { (k, v) -> LinkCodec.encodeQueryPart(k) + "=" + LinkCodec.encodeQueryPart(v).replace("+", "%2B") }
 
 /** vmess (include/configs/outbounds/vmess.h, src/configs/outbounds/vmess.cpp). */
 class Vmess : Outbound("vmess") {
@@ -66,6 +80,9 @@ class Vmess : Outbound("vmess") {
     @JvmField var authenticated_length: Boolean = false
     @JvmField var tls: Tls = Tls()
     @JvmField var packet_encoding: String = "xudp"
+
+    /** tcp or udp restricts the outbound to that network; empty carries both. */
+    @JvmField var network: String = ""
     @JvmField var transport: Transport = Transport()
     @JvmField var multiplex: Multiplex = Multiplex()
 
@@ -97,13 +114,19 @@ class Vmess : Outbound("vmess") {
         security = vmessImportSecurity(q.valueFully("encryption"))
         transport.parseFromLink(url)
         tls.parseFromLink(url)
+        tls.nameFromLinkHost(server, transport.linkHost(q), false).let { if (it.isNotEmpty()) tls.server_name = it }
         multiplex.parseFromLink(url)
+        // Xray reads vcn only under TLS.
+        reportXrayOnlyLinkKeys(q, XrayOnlyLinkLayer.Tcp, if (tls.enabled && !tls.reality.enabled) emptyList() else listOf("vcn"))
         if (q.has("alterId")) alter_id = QtStrings.toInt(q.valueFully("alterId"))
-        if (q.has("globalPadding")) global_padding = q.valueFully("globalPadding") == "true"
-        if (q.has("authenticatedLength")) authenticated_length = q.valueFully("authenticatedLength") == "true"
-        if (q.has("packetEncoding")) packet_encoding = vmessImportPacketEncoding(q.valueFully("packetEncoding"))
+        global_padding = readQueryFlag(q, "globalPadding", global_padding)
+        authenticated_length = readQueryFlag(q, "authenticatedLength", authenticated_length)
+        if (q.has("packetEncoding")) packet_encoding = importPacketEncoding(q.valueFully("packetEncoding"))
         return !(uuid.isEmpty() || server.isEmpty())
     }
+
+    /** The V2RayN host field, which is the authority for gRPC. */
+    private fun v2rayNHost(): String = if (transport.type == "grpc") transport.host else transport.sentHost()
 
     /** The V2RayN object of vmess::ParseFromLink: no base parse, so the dial fields come from `throneExtra` only. */
     private fun parseV2RayN(objN: JsonObject): Boolean {
@@ -118,37 +141,45 @@ class Vmess : Outbound("vmess") {
         val rawHttp = (net.isEmpty() || net == "tcp") && objN.string("type") == "http"
         if (net == "h2" || rawHttp) net = "http"
         transport.type = net
-        transport.host = objN.string("host")
+        transport.host = QtStrings.trimmed(objN.string("host"))
         if (net == "grpc") transport.service_name = objN.string("path") else transport.path = objN.string("path")
         if (rawHttp) {
             transport.method = "GET"
             transport.path = QtStrings.trimmed(QtStrings.sectionFirstSkipEmpty(transport.path, ','))
         }
         transport.rawHttpHeader = rawHttp
+        transport.takeWsEarlyData()
 
         val scy = objN.string("scy")
         if (scy.isNotEmpty()) security = vmessImportSecurity(scy)
 
-        val tlsStr = QtStrings.trimmed(objN.string("tls"))
-        if (tlsStr.isNotEmpty() && !tlsStr.equals("tls", ignoreCase = true) && !tlsStr.equals("none", ignoreCase = true)) {
-            ParseDiag.error("tls", vtr(R.string.validation_vmess_tls_mode), tlsStr)
+        val tlsMode = QtStrings.trimmed(objN.string("tls")).lowercase()
+        val reality = tlsMode == "reality"
+        if (tlsMode.isNotEmpty() && tlsMode != "tls" && tlsMode != "none" && !reality) {
+            ParseDiag.error("tls", vtr(R.string.validation_vmess_tls_mode), QtStrings.trimmed(objN.string("tls")))
         }
-        if (tlsStr.equals("tls", ignoreCase = true)) {
-            tls.enabled = true
-            tls.server_name = objN.string("sni")
-            tls.alpn = QtStrings.splitList(objN.string("alpn"))
-            val insecure = if (objN.contains("insecure")) objN.variantString("insecure") else objN.variantString("allowInsecure")
-            tls.insecure = insecure == "1" || insecure == "true"
-            val fingerprint = objN.string("fp")
-            if (QtStrings.trimmed(fingerprint).isNotEmpty()) {
-                tls.utls.fingerPrint = importTlsFingerprint(fingerprint, "fp")
-                tls.utls.enabled = tls.utls.fingerPrint.isNotEmpty()
+        if (tlsMode == "tls" || reality) {
+            val tlsQuery = arrayListOf("security" to if (reality) "reality" else "tls")
+            for (key in V2RAYN_LINK_TLS_KEYS) {
+                val value = v2rayNText(objN[key])
+                if (value.isNotEmpty()) tlsQuery.add(key to value)
             }
-            tls.cipher_suites = importTlsCipherSuites(splitCipherSuites(objN.string("cs")), "cs")
+            val insecure = v2rayNText(if (objN.contains("insecure")) objN["insecure"] else objN["allowInsecure"])
+            if (isLinkFlagOn(insecure)) tlsQuery.add("allowInsecure" to "1")
+            tls.parseFromLink(LinkParser.parse("vmess://x@127.0.0.1:1?" + literalQuery(tlsQuery)))
         }
+        val xrayOnlyQuery = ArrayList<Pair<String, String>>()
+        for (key in listOf("fm", "finalmask", "vcn")) {
+            // Xray checks certificate names only under TLS.
+            if (key == "vcn" && tlsMode != "tls") continue
+            val value = v2rayNText(objN[key])
+            if (value.isNotEmpty()) xrayOnlyQuery.add(key to value)
+        }
+        reportXrayOnlyLinkKeys(LinkParser.parseQuery(literalQuery(xrayOnlyQuery)), XrayOnlyLinkLayer.Tcp)
 
         // throneExtra holds what the V2RayN schema cannot; the dummy authority only satisfies the URL parser
         val extra = objN.string("throneExtra")
+        val extraQuery = LinkParser.parseQuery(extra)
         if (extra.isNotEmpty()) {
             val extraLink = LinkParser.parse("vmess://x@127.0.0.1:1?$extra")
             transport.parseFromLink(extraLink)
@@ -156,11 +187,14 @@ class Vmess : Outbound("vmess") {
             // Only under the V2RayN tls switch, so the extra never turns TLS on by itself.
             if (tls.enabled) tls.parseFromLink(extraLink)
             dial.parseFromLink(extraLink)
-            val extraQuery = LinkParser.parseQuery(extra)
-            if (extraQuery.has("globalPadding")) global_padding = extraQuery.valueFully("globalPadding") == "true"
-            if (extraQuery.has("authenticatedLength")) authenticated_length = extraQuery.valueFully("authenticatedLength") == "true"
-            if (extraQuery.has("packetEncoding")) packet_encoding = vmessImportPacketEncoding(extraQuery.valueFully("packetEncoding"))
+            global_padding = readQueryFlag(extraQuery, "globalPadding", global_padding)
+            authenticated_length = readQueryFlag(extraQuery, "authenticatedLength", authenticated_length)
+            if (extraQuery.has("packetEncoding")) packet_encoding = importPacketEncoding(extraQuery.valueFully("packetEncoding"))
         }
+        // v2rayN takes the host as the missing TLS name.
+        tls.nameFromLinkHost(server, v2rayNHost(), false).let { if (it.isNotEmpty()) tls.server_name = it }
+        // The extra's own serviceName was reported by its parse.
+        if (transport.type == "grpc" && !extraQuery.has("serviceName")) reportGrpcCustomPath(transport.service_name, "path")
 
         return !(uuid.isEmpty() || server.isEmpty())
     }
@@ -168,7 +202,7 @@ class Vmess : Outbound("vmess") {
     /** vmess::ParseFromClash (vmess.cpp): `packet-encoding` is copied even when absent, like the desktop. */
     override fun parseFromClash(node: JsonObject): Boolean {
         val proxy = ClashProxy(node)
-        if (proxy.type != "vmess") return false
+        if (proxy.type != "vmess" || proxy.reportTlsWrapper("VMess")) return false
         baseParseFromClash(proxy)
         uuid = proxy.string("uuid")
         val cipher = proxy.string("cipher")
@@ -176,10 +210,15 @@ class Vmess : Outbound("vmess") {
         alter_id = proxy.int("alterId")
         global_padding = proxy.bool("global-padding")
         authenticated_length = proxy.bool("authenticated-length")
-        packet_encoding = vmessImportPacketEncoding(proxy.string("packet-encoding"))
-        // mihomo turns packet-addr off when xudp is on
-        if (proxy.bool("xudp")) packet_encoding = "xudp"
-        tls.parseFromClash(node, clashTlsOn(proxy))
+        // mihomo: xudp, from the flag or the encoding, wins over packetaddr, from the packet-addr flag, packetaddr or packet.
+        val encoding = QtStrings.trimmed(proxy.string("packet-encoding"))
+        packet_encoding = when {
+            proxy.bool("xudp") || encoding == "xudp" -> "xudp"
+            proxy.bool("packet-addr") || encoding == "packetaddr" || encoding == "packet" -> "packetaddr"
+            else -> importPacketEncoding(encoding)
+        }
+        if (proxy.tcpOnly) network = "tcp"
+        tls.parseFromClash(proxy, clashTlsOn(proxy))
         transport.parseFromClash(proxy)
         multiplex.parseFromClash(proxy)
         return true
@@ -197,12 +236,13 @@ class Vmess : Outbound("vmess") {
         if (obj.contains("global-padding")) global_padding = obj.bool("global-padding")
         if (obj.contains("authenticated_length")) authenticated_length = obj.bool("authenticated_length")
         if (obj.contains("packet_encoding")) packet_encoding = obj.string("packet_encoding")
+        if (obj.contains("network")) network = importOutboundNetwork(obj["network"])
         if (obj.contains("tls")) tls.parseFromJson(obj.obj("tls"))
         if (obj.contains("transport")) transport.parseFromJson(obj.obj("transport"))
         if (obj.contains("multiplex")) multiplex.parseFromJson(obj.obj("multiplex"))
         if (ParseDiag.active()) {
             security = vmessImportSecurity(security)
-            packet_encoding = vmessImportPacketEncoding(packet_encoding)
+            packet_encoding = importPacketEncoding(packet_encoding)
         }
         return true
     }
@@ -239,7 +279,8 @@ class Vmess : Outbound("vmess") {
         obj["host"] = transport.host
         obj["path"] = path
         obj["tls"] = if (tls.enabled) "tls" else ""
-        obj["sni"] = tls.server_name
+        // Without a name the readers would take the host, while this profile uses the server address.
+        obj["sni"] = if (tls.nameFromLinkHost(server, v2rayNHost(), false).isEmpty()) tls.server_name else server
         obj["alpn"] = tls.alpn.joinToString(",")
         obj["fp"] = tls.utls.fingerPrint
         if (tls.cipher_suites.isNotEmpty()) obj["cs"] = tls.cipher_suites.joinToString(":")
@@ -259,6 +300,7 @@ class Vmess : Outbound("vmess") {
         if (global_padding) obj["global_padding"] = global_padding
         if (authenticated_length) obj["authenticated_length"] = authenticated_length
         obj["packet_encoding"] = packet_encoding
+        if (network.isNotEmpty()) obj["network"] = network
         val tlsObj = tls.exportToJson()
         if (tlsObj.isNotEmpty()) obj["tls"] = tlsObj
         val transportObj = transport.exportToJson()
@@ -279,10 +321,11 @@ class Vmess : Outbound("vmess") {
         if (global_padding) obj["global_padding"] = global_padding
         if (authenticated_length) obj["authenticated_length"] = authenticated_length
         obj["packet_encoding"] = packet_encoding
+        if (network.isNotEmpty()) obj["network"] = network
         val tlsObj = tls.build(ctx)
         if (tlsObj.isNotEmpty()) obj["tls"] = tlsForTransport(tlsObj, transport.type)
         val transportObj = transport.build(ctx)
-        if (transportObj.isNotEmpty()) obj["transport"] = transportObj
+        if (transportObj.isNotEmpty()) obj["transport"] = transportForTls(transportObj, tlsObj)
         val muxObj = multiplex.build(ctx)
         if (muxObj.isNotEmpty()) obj["multiplex"] = muxObj
         return BuildResult(obj)
@@ -297,6 +340,7 @@ class Vmess : Outbound("vmess") {
         issues.addIssue(Severity.Error, "uuid", Validation.required(uuid))
         issues.addIssue(Severity.Error, "security", Validation.oneOf(security, vmessSecurity), security)
         issues.addIssue(Severity.Error, "packet_encoding", Validation.oneOf(packet_encoding, vPacketEncoding), packet_encoding)
+        issues.addIssue(Severity.Error, "network", Validation.oneOf(network, OUTBOUND_NETWORKS), network)
     }
 
     /** vmess::GetSecurity (vmess.cpp): encrypted, but VMess without TLS still counts as insecure; a no-op cipher stays Raw. */

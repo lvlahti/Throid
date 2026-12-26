@@ -64,10 +64,7 @@ object CommandPaletteDialog {
                 title = "Switch to $nextModeLabel mode",
                 subtitle = "Action · Connection Mode",
                 searchText = "mode vpn tun proxy switch",
-                action = {
-                    DataStore.serviceMode = nextMode
-                    if (DataStore.serviceState.canStop) SagerNet.reloadService()
-                },
+                action = { activity.switchServiceMode(nextMode) },
             )
         )
         out.add(
@@ -77,7 +74,7 @@ object CommandPaletteDialog {
                 searchText = "adblock block ads routing toggle",
                 action = {
                     DataStore.adblockEnable = !DataStore.adblockEnable
-                    activity.needReload()
+                    needReload()
                 },
             )
         )
@@ -109,7 +106,7 @@ object CommandPaletteDialog {
             R.id.nav_otp_manager to R.string.menu_otp_manager,
             R.id.nav_live_graphs to R.string.live_graphs,
             R.id.nav_logcat to R.string.menu_log,
-            R.id.nav_tools to R.string.menu_tools,
+            R.id.nav_backup to R.string.settings_backup,
             R.id.nav_settings to R.string.settings,
             R.id.nav_about to R.string.menu_about,
         )
@@ -155,7 +152,7 @@ object CommandPaletteDialog {
                     action = {
                         GroupRepo.setCurrent(p.groupId)
                         DataStore.selectedProxy = p.id
-                        if (DataStore.serviceState.canStop) SagerNet.reloadService() else SagerNet.startService()
+                        if (DataStore.serviceState.canStop) SagerNet.reloadService() else activity.startSelectedProfile()
                     },
                 )
             )
@@ -165,10 +162,10 @@ object CommandPaletteDialog {
     }
 
     fun filterItems(items: List<PaletteItem>, query: String): List<PaletteItem> {
-        val tokens = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val tokens = query.trim().lowercase(java.util.Locale.ROOT).split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (tokens.isEmpty()) return items.take(40)
         return items.filter { item ->
-            val hay = "${item.title} ${item.subtitle} ${item.searchText}".lowercase()
+            val hay = "${item.title} ${item.subtitle} ${item.searchText}".lowercase(java.util.Locale.ROOT)
             tokens.all { hay.contains(it) }
         }.take(60)
     }
@@ -192,9 +189,8 @@ object CommandPaletteDialog {
         var current = filterItems(allItems, "")
         val listAdapter = ArrayAdapter<String>(
             ctx,
-            android.R.layout.simple_list_item_2,
-            android.R.id.text1,
-            ArrayList(current.map { "${it.title}\n${it.subtitle}" }),
+            android.R.layout.simple_list_item_1,
+            ArrayList(current.map { "${it.title} — ${it.subtitle}" }),
         )
         listView.adapter = listAdapter
 

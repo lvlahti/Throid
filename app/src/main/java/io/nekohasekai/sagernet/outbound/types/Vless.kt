@@ -6,11 +6,15 @@ import io.nekohasekai.sagernet.outbound.import.ClashProxy
 import io.nekohasekai.sagernet.outbound.BuildResult
 import io.nekohasekai.sagernet.outbound.Outbound
 import io.nekohasekai.sagernet.outbound.QtStrings
+import io.nekohasekai.sagernet.outbound.importPacketEncoding
 import io.nekohasekai.sagernet.outbound.vPacketEncoding
 import io.nekohasekai.sagernet.outbound.common.Multiplex
+import io.nekohasekai.sagernet.outbound.common.OUTBOUND_NETWORKS
 import io.nekohasekai.sagernet.outbound.common.Tls
 import io.nekohasekai.sagernet.outbound.common.Transport
+import io.nekohasekai.sagernet.outbound.common.importOutboundNetwork
 import io.nekohasekai.sagernet.outbound.common.tlsForTransport
+import io.nekohasekai.sagernet.outbound.common.transportForTls
 import io.nekohasekai.sagernet.outbound.json.JsonObject
 import io.nekohasekai.sagernet.outbound.link.LinkBuilder
 import io.nekohasekai.sagernet.outbound.link.LinkParser
@@ -29,15 +33,6 @@ val vlessFlows = listOf("xtls-rprx-vision")
 private fun vlessImportFlow(raw: String): String {
     val value = QtStrings.trimmed(raw).lowercase()
     return if (value == "none") "" else value
-}
-
-/** Throne's own links write none for the empty encoding. */
-private fun vlessImportPacketEncoding(raw: String): String {
-    val value = QtStrings.trimmed(raw)
-    if (value == "none") return ""
-    if (value in vPacketEncoding) return value
-    ParseDiag.warn("packet_encoding", vtr(R.string.validation_vmess_packet_encoding_unknown), value)
-    return ""
 }
 
 /** No flow is the core's default; an unknown one stops it and a misplaced Vision fails every connection. */
@@ -65,6 +60,9 @@ class Vless : Outbound("vless") {
     @JvmField var flow: String = ""
     @JvmField var tls: Tls = Tls()
     @JvmField var packet_encoding: String = "xudp"
+
+    /** tcp or udp restricts the outbound to that network; empty carries both. */
+    @JvmField var network: String = ""
     @JvmField var multiplex: Multiplex = Multiplex()
     @JvmField var transport: Transport = Transport()
 
@@ -86,8 +84,9 @@ class Vless : Outbound("vless") {
         flow = vlessImportFlow(q.valueFully("flow"))
         transport.parseFromLink(url)
         tls.parseFromLink(url)
+        tls.nameFromLinkHost(server, transport.linkHost(q), true).let { if (it.isNotEmpty()) tls.server_name = it }
         val packetEncoding = q.valueFully("packetEncoding")
-        packet_encoding = if (packetEncoding.isEmpty()) "xudp" else vlessImportPacketEncoding(packetEncoding)
+        packet_encoding = if (packetEncoding.isEmpty()) "xudp" else importPacketEncoding(packetEncoding)
         multiplex.parseFromLink(url)
         dropUnusableVlessFlow(this)
         return !(uuid.isEmpty() || server.isEmpty())
@@ -96,13 +95,17 @@ class Vless : Outbound("vless") {
     /** vless::ParseFromClash (vless.cpp): `packet-encoding` is copied even when absent, like the desktop. */
     override fun parseFromClash(node: JsonObject): Boolean {
         val proxy = ClashProxy(node)
-        if (proxy.type != "vless") return false
+        if (proxy.type != "vless" || proxy.reportTlsWrapper("VLESS")) return false
         baseParseFromClash(proxy)
         uuid = proxy.string("uuid")
         val clashFlow = proxy.string("flow")
         if (clashFlow.isNotEmpty()) flow = vlessImportFlow(clashFlow)
-        packet_encoding = vlessImportPacketEncoding(proxy.string("packet-encoding"))
-        tls.parseFromClash(node, clashTlsOn(proxy))
+        // mihomo takes packetaddr from packetaddr, packet or a packet-addr flag without xudp; anything else, even none, is XUDP.
+        val encoding = QtStrings.trimmed(proxy.string("packet-encoding"))
+        val packetAddr = encoding == "packetaddr" || encoding == "packet" || (proxy.bool("packet-addr") && !proxy.bool("xudp"))
+        packet_encoding = if (packetAddr) "packetaddr" else "xudp"
+        if (proxy.tcpOnly) network = "tcp"
+        tls.parseFromClash(proxy, clashTlsOn(proxy))
         transport.parseFromClash(proxy)
         multiplex.parseFromClash(proxy)
         dropUnusableVlessFlow(this)
@@ -116,12 +119,13 @@ class Vless : Outbound("vless") {
         if (obj.contains("uuid")) uuid = obj.string("uuid")
         if (obj.contains("flow")) flow = obj.string("flow")
         if (obj.contains("packet_encoding")) packet_encoding = obj.string("packet_encoding")
+        if (obj.contains("network")) network = importOutboundNetwork(obj["network"])
         if (obj.contains("tls")) tls.parseFromJson(obj.obj("tls"))
         if (obj.contains("transport")) transport.parseFromJson(obj.obj("transport"))
         if (obj.contains("multiplex")) multiplex.parseFromJson(obj.obj("multiplex"))
         if (ParseDiag.active()) {
             flow = vlessImportFlow(flow)
-            packet_encoding = vlessImportPacketEncoding(packet_encoding)
+            packet_encoding = importPacketEncoding(packet_encoding)
             dropUnusableVlessFlow(this)
         }
         return true
@@ -138,6 +142,8 @@ class Vless : Outbound("vless") {
         url.addQueryItem("encryption", "none")
         if (flow.isNotEmpty()) url.addQueryItem("flow", flow)
         url.addQueryItems(tls.exportToLink())
+        // Without a name parseFromLink would take the host, while this profile uses the server address.
+        if (tls.nameFromLinkHost(server, transport.sentHost(), true).isNotEmpty()) url.addQueryItem("sni", server)
         url.addQueryItems(transport.exportToLink(tls.enabled))
         url.addQueryItems(multiplex.exportToLink())
         url.addQueryItem("packetEncoding", packet_encoding.ifEmpty { "none" })
@@ -153,6 +159,7 @@ class Vless : Outbound("vless") {
         if (uuid.isNotEmpty()) obj["uuid"] = uuid
         if (flow.isNotEmpty()) obj["flow"] = flow
         obj["packet_encoding"] = packet_encoding
+        if (network.isNotEmpty()) obj["network"] = network
         val tlsObj = tls.exportToJson()
         if (tlsObj.isNotEmpty()) obj["tls"] = tlsObj
         val transportObj = transport.exportToJson()
@@ -170,10 +177,11 @@ class Vless : Outbound("vless") {
         if (uuid.isNotEmpty()) obj["uuid"] = uuid
         if (flow.isNotEmpty()) obj["flow"] = flow
         obj["packet_encoding"] = packet_encoding
+        if (network.isNotEmpty()) obj["network"] = network
         val tlsObj = tls.build(ctx)
         if (tlsObj.isNotEmpty()) obj["tls"] = tlsForTransport(tlsObj, transport.type)
         val transportObj = transport.build(ctx)
-        if (transportObj.isNotEmpty()) obj["transport"] = transportObj
+        if (transportObj.isNotEmpty()) obj["transport"] = transportForTls(transportObj, tlsObj)
         val muxObj = multiplex.build(ctx)
         if (muxObj.isNotEmpty()) obj["multiplex"] = muxObj
         return BuildResult(obj)
@@ -188,5 +196,6 @@ class Vless : Outbound("vless") {
         issues.addIssue(Severity.Error, "uuid", Validation.required(uuid))
         issues.addIssue(Severity.Error, "flow", VlessChecks.vlessFlow(flow, tls.enabled, transport.type), flow)
         issues.addIssue(Severity.Error, "packet_encoding", Validation.oneOf(packet_encoding, vPacketEncoding), packet_encoding)
+        issues.addIssue(Severity.Error, "network", Validation.oneOf(network, OUTBOUND_NETWORKS), network)
     }
 }

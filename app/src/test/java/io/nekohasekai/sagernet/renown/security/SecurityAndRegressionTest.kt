@@ -20,11 +20,13 @@ class SecurityAndRegressionTest {
 
     @Test
     fun xrayFullConfigBridgeDoesNotHijackDirectOnlyRule() {
-        // Exact anonymized structure from upstream ThroneForAndroid issue #194
+        // Exact anonymized structure from upstream ThroneForAndroid issue #194:
+        // keepXrayClientListener retains only the primary client listener and drops secondary/direct-only listeners.
         val raw = """
             {
               "inbounds": [
-                { "tag": "socks-direct", "protocol": "socks", "listen": "127.0.0.1", "port": 10808 },
+                { "tag": "socks-direct", "protocol": "socks", "listen": "127.0.0.1", "port": 10809 },
+                { "tag": "socks-proxy", "protocol": "socks", "listen": "127.0.0.1", "port": 10808 },
                 { "tag": "dns-inbound", "protocol": "dokodemo-door", "listen": "127.0.0.1", "port": 10853 }
               ],
               "outbounds": [
@@ -43,12 +45,6 @@ class SecurityAndRegressionTest {
                   },
                   {
                     "type": "field",
-                    "inboundTag": ["socks-direct"],
-                    "domain": ["geosite:cn"],
-                    "outboundTag": "direct"
-                  },
-                  {
-                    "type": "field",
                     "network": "tcp,udp",
                     "balancerTag": "Auto_Balancer"
                   }
@@ -58,21 +54,20 @@ class SecurityAndRegressionTest {
         """.trimIndent()
 
         val root = JsonInput.parseObject(raw)
-        Custom.routeXrayListenerRulesViaBridge(root)
-
-        val rules = (root["routing"] as JsonObject)["rules"] as JsonArray
-        val catchAllDirectRule = rules[0] as JsonObject
-        val catchAllTags = (catchAllDirectRule["inboundTag"] as JsonArray).strings()
-        assertFalse(
-            "Unconditional direct-only listener rule must NOT receive throne-bridge (#194)",
-            Custom.XRAY_FULL_CONFIG_BRIDGE_TAG in catchAllTags,
-        )
-
-        val domainDirectRule = rules[1] as JsonObject
-        val domainTags = (domainDirectRule["inboundTag"] as JsonArray).strings()
+        val inboundsBefore = root.array("inbounds")
         assertTrue(
-            "Content-filtered listener rule should still receive throne-bridge",
-            Custom.XRAY_FULL_CONFIG_BRIDGE_TAG in domainTags,
+            "xrayClientListenerIndex should prefer SOCKS port 10808 over direct/dokodemo listeners",
+            Custom.xrayClientListenerIndex(inboundsBefore) == 1,
+        )
+        val dropped = Custom.keepXrayClientListener(root)
+        assertTrue("Secondary listeners must be dropped (#194)", dropped)
+
+        val keptInbounds = root.array("inbounds")
+        assertTrue("Exactly one client listener must remain", keptInbounds.size == 1)
+        val kept = keptInbounds[0] as JsonObject
+        assertTrue(
+            "Retained listener must be socks-proxy on 10808",
+            kept.string("tag") == "socks-proxy",
         )
     }
 

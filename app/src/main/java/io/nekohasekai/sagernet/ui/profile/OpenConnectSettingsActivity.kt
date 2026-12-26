@@ -3,6 +3,7 @@ package io.nekohasekai.sagernet.ui.profile
 import androidx.preference.PreferenceFragmentCompat
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.outbound.common.Pem
 import io.nekohasekai.sagernet.outbound.types.OpenConnect
 import io.nekohasekai.sagernet.outbound.types.OpenConnectChecks
 import io.nekohasekai.sagernet.ui.ValidationForm
@@ -24,9 +25,11 @@ class OpenConnectSettingsActivity : BindingSettingsActivity<OpenConnect>() {
         pbm.text("server_path")
         pbm.text("flavor")
         pbm.text("username")
-        pbm.text("password")
+        pbm.text("password", raw = true)
         pbm.text("auth_group")
-        pbm.int("mtu")
+        pbm.int("mtu", blankZero = true)
+        pbm.bool("only_advertised_routes")
+        pbm.text("tunnel_dns")
         pbm.text("tls.server_name")
         pbm.bool("tls.insecure")
         pbm.text("tls.certificate_authority")
@@ -34,11 +37,16 @@ class OpenConnectSettingsActivity : BindingSettingsActivity<OpenConnect>() {
         pbm.text("tls.client_key")
     }
 
+    override fun OpenConnect.writeUnboundToCache() = writeTunnelDns(tunnel_dns)
+
+    override fun OpenConnect.readUnboundFromCache() = tls.dropReplacedPaths()
+
     override fun PreferenceFragmentCompat.onPreferencesCreated() {
         portInput("serverPort")
         numberInput("mtu")
         passwordSummary("password")
-        multilineInput("tls.certificate_authority", "tls.client_certificate", "tls.client_key")
+        pemInput(Pem.Kind.Certificate, "tls.certificate_authority", "tls.client_certificate")
+        pemInput(Pem.Kind.PrivateKey, "tls.client_key")
     }
 
     /** edit_openconnect.cpp bindValidation: everything else it binds is checked by OpenConnect.validate. */

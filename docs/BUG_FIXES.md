@@ -175,3 +175,31 @@ This document records every upstream bug, security vulnerability, and reliabilit
   - Cancelled `ProxyInstance.looperScope` during `close()` to prevent coroutine leaks across reconnects.
   - Guarded `VpnService.onDestroy()` with `if (DataStore.vpnService === this) DataStore.vpnService = null` to prevent an old dying service from nulling a newly started instance.
 - **Verification:** Compile, Lint, and emulator verification.
+
+---
+
+## 18. Active Icon / Notification / Tile / UI State Remaining After Disconnect — v1.2.0
+
+- **Root Causes:**
+  1. `TrafficLooper` could broadcast/post a speed notification update concurrently with or after `ServiceNotification.destroy()`, and `ServiceNotification.destroy()` / `CoreForeground.detach()` lacked explicit `NotificationManagerCompat.cancel(...)`.
+  2. Switching VPN/Proxy mode in `MainActivity` or `CommandPaletteDialog` called `SagerNet.reloadService()` instead of stopping the old service first, leaving a stale `VpnService` active.
+  3. `TileService` lacked `requestSync()`, `onServiceDisconnected()`, `onBinderDied()`, and `connection.outdated` sync; `Widgets.snapshot()` trusted stale `DataStore.serviceState` when `DataStore.baseService == null`.
+  4. `SagerConnection`, `VpnService`/`ProxyService`/`RootTunService` `onDestroy()`, `MainActivity.onBinderDied()`/`onResume()`, `ProfileRowHolder`, `DesktopMonitoringPanel`, and `RuntimeStatsFragment` retained active styling or stale telemetry after disconnect.
+  5. Upstream `KillSwitch` can intentionally hold a blocking TUN when enabled without surfacing a clear UI state and one-tap disable.
+- **Affected Components:** `ServiceNotification.kt`, `TrafficLooper.kt`, `ProxyInstance.kt`, `CoreForeground.kt`, `TileService.kt`, `Widgets.kt`, `SagerConnection.kt`, `BaseService.kt`, `VpnService.kt`, `ProxyService.kt`, `RootTunService.kt`, `SagerNet.kt`, `ISagerNetService.aidl`, `MainActivity.kt`, `ProfileRowHolder.kt`, `DesktopMonitoringPanel.kt`, `RuntimeStatsFragment.kt`, `DesktopMenuController.kt`, `CommandPaletteDialog.kt`.
+- **Implemented Fix:** Added `ServiceNotification.NotificationGate`, `TrafficLooper.silenceNotifications()`, explicit notification cancellation, `TileService.resolveTileDisplay()` + `requestSync()`, `Widgets.resolveState()`, `MainActivity.switchServiceMode()` (`stopServiceAndWait()` before switching mode), binder-death/resume reconciliation, stopped-vs-running `ProfileRowHolder` indicators, `DesktopMonitoringPanel.onServiceStopped()`, `RuntimeStatsFragment` ping reset, and cross-process `isTrafficBlocked()` Kill Switch badge/disable action.
+- **Regression Tests:** `DisconnectStateRegressionTest` (JVM) and `CoreServiceAndConnectivityTest.test03` notification-removal assertion.
+
+---
+
+## 19. Upstream Sync (`8b511421` / `e3bf8983`), Room v26 & Codebase Audit Fixes — v1.2.0
+
+- **Upstream #194 update:** Adopted upstream `Custom.keepXrayClientListener()` / `xrayClientListenerIndex()` (dropping secondary/direct-only Xray listeners instead of patching routing rules); updated `SecurityAndRegressionTest`.
+- **Room schema unification (v26):** Unified Throid v24 (`traffic_samples`) with upstream v24 (`resolve_route_only`) and v25 (`tls_fragment_method`, `gateway_mac_address_json`) using idempotent `PRAGMA table_info` checks and committed `26.json`.
+- **Audit fixes:**
+  - `TrafficHistoryFragment.confirmResetAll()` resets live counters via `ISagerNetService.resetTraffic` when running (with DB fallback) and clears `traffic_samples`.
+  - `DesktopMonitoringPanel.refreshLogs()` preserves scroll position unless already near the bottom.
+  - Replaced bare `.lowercase()` calls with `.lowercase(Locale.ROOT)` in `ConnectionsFragment`, `GroupSwitcherDialog`, and `CommandPaletteDialog`.
+  - Replaced obsolete `ToolsFragment` / `nav_tools` with `BackupHostFragment` / `nav_backup` and updated `ProfileImports.showNewProfilePicker()` to read dynamically from `Protocols.ALL`.
+  - Fixed stale upstream unit tests (`TestSettingsContractTest`, `ThrBackupTest`, `OfficialRoutePresetsTest`) and updated `androidTest` suites for `ICoreService.aidl` / `ProxyDao` API changes.
+  - Fixed Android Lint errors caught during build: `RootTunService` `NetworkCapabilities.ownerUid` guarded on API 30 (`Build.VERSION_CODES.R`, fixing Android 10 crash), `BaseService.listenForActions()` migrated to `ContextCompat.registerReceiver(..., RECEIVER_EXPORTED)`, and `ServiceNotification.update()` explicit `SecurityException` handling.

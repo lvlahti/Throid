@@ -1,5 +1,6 @@
 package io.nekohasekai.sagernet.bg.proto
 
+import android.database.sqlite.SQLiteException
 import io.nekohasekai.sagernet.aidl.SpeedDisplayData
 import io.nekohasekai.sagernet.aidl.TrafficData
 import io.nekohasekai.sagernet.aidl.TrafficDataBatch
@@ -24,6 +25,12 @@ class TrafficLooper(val data: BaseService.Data, private val sc: CoroutineScope) 
     companion object {
         private const val TRAFFIC_BATCH_SIZE = 500
         private const val SERIES_FLUSH_INTERVAL_MS = 60_000L
+
+        /** The totals are stored every so many ticks of a second: a killed process loses the last minute at most. */
+        private const val SAVE_TICKS = 60
+
+        /** The same while the screen is off. The wait stands still while the phone sleeps, so it never wakes it. */
+        private const val PARKED_SAVE_MS = 15 * 60_000L
     }
 
     /** One profile's totals: [rx]/[tx] as shown, [persistedRx]/[persistedTx] what the database already holds. */
@@ -39,9 +46,19 @@ class TrafficLooper(val data: BaseService.Data, private val sc: CoroutineScope) 
     private var trafficUpdater: TrafficUpdater? = null
     private val profiles = LinkedHashMap<Long, ProfileTraffic>()
 
-    // A tag credits every profile it carries (an auto-selector's pool tag: the selector and the member), and a
-    // profile sums the tags that carry it.
+    @Volatile
+    private var stopping = false
+
+    /** Immediately suppress speed pushes to the notification and widgets before teardown completes. */
+    fun silenceNotifications() {
+        stopping = true
+    }
+
+    // A tag credits every profile its bytes pass through, and a profile sums the tags that carry it.
     private val tagProfiles = LinkedHashMap<String, List<ProfileTraffic>>()
+
+    /** The tags that make up the totals. */
+    private var totalTags = emptySet<String>()
     private var sessionTx = 0L
     private var sessionRx = 0L
 
@@ -72,6 +89,7 @@ class TrafficLooper(val data: BaseService.Data, private val sc: CoroutineScope) 
     }
 
     suspend fun stop() {
+        stopping = true
         ProfileManager.removeCreditListener(credits)
         job?.cancelAndJoin()
         job = null
@@ -83,22 +101,8 @@ class TrafficLooper(val data: BaseService.Data, private val sc: CoroutineScope) 
             } catch (e: Throwable) {
                 Logs.w(e)
             }
-            val traffic = ArrayList<TrafficData>()
-            SagerDatabase.instance.runInTransaction {
-                for (item in profiles.values) {
-                    if (item.id <= 0L) continue
-                    persist(item)
-                    traffic.add(TrafficData(id = item.id, rx = item.rx, tx = item.tx))
-                }
-                flushTimeSeriesLocked(force = true)
-            }
-            if (traffic.isNotEmpty()) GroupSort.repositionLater(traffic.map { it.id }, SortInput.TRAFFIC)
-            data.proxy?.trafficMap?.values?.forEach { entities ->
-                for (entity in entities) profiles[entity.id]?.let {
-                    entity.rx = it.rx
-                    entity.tx = it.tx
-                }
-            }
+            save(forceSeries = true)
+            val traffic = profiles.values.filter { it.id > 0L }.map { TrafficData(id = it.id, rx = it.rx, tx = it.tx) }
             if (traffic.isNotEmpty()) {
                 val batches = traffic.chunked(TRAFFIC_BATCH_SIZE).map { TrafficDataBatch(ArrayList(it)) }
                 data.binder.broadcast { callback -> batches.forEach { callback.cbTrafficUpdate(it) } }
@@ -107,32 +111,34 @@ class TrafficLooper(val data: BaseService.Data, private val sc: CoroutineScope) 
         Logs.d("finally traffic post done")
     }
 
-    /** Persists accumulated profile traffic deltas to Room immediately (used on ACTION_SHUTDOWN). */
-    suspend fun flushToDatabase() {
-        stateMutex.withLock {
-            try {
-                collect()
-            } catch (e: Throwable) {
-                Logs.w(e)
-            }
-            SagerDatabase.instance.runInTransaction {
-                for (item in profiles.values) {
-                    if (item.id <= 0L) continue
-                    persist(item)
-                }
-                flushTimeSeriesLocked(force = true)
-            }
-        }
-    }
+    /** Stores everything up to now; with the screen off the core still holds what moved since the last tick. */
+    suspend fun flush() = stateMutex.withLock { if (collect()) save(forceSeries = true) }
 
-    /** Writes what moved since the last write as an increment, so traffic credited meanwhile (speed tests) stays. */
-    private fun persist(item: ProfileTraffic) {
-        val rx = item.rx - item.persistedRx
-        val tx = item.tx - item.persistedTx
-        if (rx == 0L && tx == 0L) return
-        SagerDatabase.proxyDao.addTraffic(item.id, rx, tx)
-        item.persistedRx = item.rx
-        item.persistedTx = item.tx
+    /** Writes what moved since the last write as increments, so traffic credited meanwhile (speed tests) stays. */
+    private fun save(forceSeries: Boolean = false) {
+        val moved = profiles.values.filter { it.id > 0L && (it.rx != it.persistedRx || it.tx != it.persistedTx) }
+        if (moved.isNotEmpty()) {
+            try {
+                SagerDatabase.instance.runInTransaction {
+                    for (item in moved) {
+                        SagerDatabase.proxyDao.addTraffic(item.id, item.rx - item.persistedRx, item.tx - item.persistedTx)
+                    }
+                    flushTimeSeriesLocked(force = forceSeries)
+                }
+            } catch (e: SQLiteException) {
+                // The app's other process may write for longer than SQLite waits; the next save takes it along.
+                Logs.w(e)
+                return
+            }
+            for (item in moved) {
+                item.persistedRx = item.rx
+                item.persistedTx = item.tx
+            }
+            // At the save cadence, like the desktop: a list sorted by traffic moves once a minute at most.
+            GroupSort.repositionLater(moved.map { it.id }, SortInput.TRAFFIC)
+        } else {
+            flushTimeSeriesLocked(force = forceSeries)
+        }
     }
 
     private fun flushTimeSeriesLocked(force: Boolean) {
@@ -189,14 +195,6 @@ class TrafficLooper(val data: BaseService.Data, private val sc: CoroutineScope) 
                     updates[item.id] = TrafficData(id = item.id, rx = item.rx, tx = item.tx)
                 }
             }
-            data.proxy?.trafficMap?.values?.forEach { entities ->
-                entities.forEach { entity ->
-                    if (entity.id in targetIds) {
-                        entity.tx = 0L
-                        entity.rx = 0L
-                    }
-                }
-            }
             targetIds.forEach { id ->
                 profiles[id]?.apply {
                     rx = 0L
@@ -219,12 +217,15 @@ class TrafficLooper(val data: BaseService.Data, private val sc: CoroutineScope) 
         trafficUpdater?.let { return it }
         profiles.clear()
         tagProfiles.clear()
-        proxy.trafficMap.forEach { (tag, entities) ->
-            tagProfiles[tag] = entities.map { entity ->
-                profiles.getOrPut(entity.id) { ProfileTraffic(entity.id, entity.rx, entity.tx) }
-            }
-            Logs.d("traffic count $tag to ${entities.joinToString { it.id.toString() }}")
+        val credited = proxy.config.trafficProfiles
+        for (profile in ProfileManager.getProfiles(credited.values.flatten().distinct())) {
+            profiles[profile.id] = ProfileTraffic(profile.id, profile.rx, profile.tx)
         }
+        for ((tag, ids) in credited) {
+            tagProfiles[tag] = ids.mapNotNull { profiles[it] }
+            Logs.d("traffic count $tag to ${ids.joinToString()}")
+        }
+        totalTags = tagProfiles.keys - proxy.config.carriedTags
         return TrafficUpdater(proxy.box, tagProfiles.keys + CoreConfig.TAG_DIRECT).also { trafficUpdater = it }
     }
 
@@ -241,10 +242,12 @@ class TrafficLooper(val data: BaseService.Data, private val sc: CoroutineScope) 
         for ((tag, items) in tagProfiles) {
             val stat = updater.stats[tag] ?: continue
             if (stat.rx == 0L && stat.tx == 0L) continue
-            sessionRx += stat.rx
-            sessionTx += stat.tx
-            pendingSeriesProxyRx += stat.rx
-            pendingSeriesProxyTx += stat.tx
+            if (tag in totalTags) {
+                sessionRx += stat.rx
+                sessionTx += stat.tx
+                pendingSeriesProxyRx += stat.rx
+                pendingSeriesProxyTx += stat.tx
+            }
             for (item in items) {
                 item.rx += stat.rx
                 item.tx += stat.tx
@@ -260,8 +263,9 @@ class TrafficLooper(val data: BaseService.Data, private val sc: CoroutineScope) 
 
     private suspend fun loop() {
         val delayMs = 1000L
+        var ticks = 0
 
-        while (currentCoroutineContext().isActive) {
+        while (currentCoroutineContext().isActive && !stopping) {
             val proxy = data.proxy
             if (proxy == null || !proxy.isInitialized()) {
                 delay(delayMs)
@@ -270,18 +274,20 @@ class TrafficLooper(val data: BaseService.Data, private val sc: CoroutineScope) 
             // Nothing shows the speed with the screen off: stop waking the core until it is on again (#18).
             val screenOn = data.notification?.screenOn
             if (screenOn != null && !screenOn.value) {
-                screenOn.first { it }
+                flush()
+                withTimeoutOrNull(PARKED_SAVE_MS) { screenOn.first { it } }
                 continue
             }
 
             val snapshot = stateMutex.withLock {
                 if (!collect()) return@withLock null
                 currentCoroutineContext().ensureActive()
-                flushTimeSeriesLocked(force = false)
+                if (++ticks % SAVE_TICKS == 0) save(forceSeries = false)
+                else flushTimeSeriesLocked(force = false)
                 val stats = trafficUpdater!!.stats
                 var mainTxRate = 0L
                 var mainRxRate = 0L
-                for (tag in tagProfiles.keys) {
+                for (tag in totalTags) {
                     val stat = stats[tag] ?: continue
                     mainTxRate += stat.txRate
                     mainRxRate += stat.rxRate
@@ -305,7 +311,7 @@ class TrafficLooper(val data: BaseService.Data, private val sc: CoroutineScope) 
                     ),
                     trafficUpdates = trafficUpdates,
                 )
-                if (data.state == BaseService.State.Connected &&
+                if (!stopping && data.state == BaseService.State.Connected &&
                     data.binder.hasCallback(SagerConnection.CONNECTION_ID_MAIN_ACTIVITY_FOREGROUND)
                 ) {
                     data.binder.broadcast(SagerConnection.CONNECTION_ID_MAIN_ACTIVITY_FOREGROUND) { callback ->
@@ -323,10 +329,10 @@ class TrafficLooper(val data: BaseService.Data, private val sc: CoroutineScope) 
             }
             currentCoroutineContext().ensureActive()
 
-            data.notification?.apply {
-                if (listenPostSpeed) postNotificationSpeedUpdate(snapshot.speed)
+            if (!stopping && data.state == BaseService.State.Connected) {
+                data.notification?.postNotificationSpeedUpdate(snapshot.speed)
+                Widgets.pushSpeed(app, snapshot.speed.txRateProxy, snapshot.speed.rxRateProxy)
             }
-            Widgets.pushSpeed(app, snapshot.speed.txRateProxy, snapshot.speed.rxRateProxy)
 
             delay(delayMs)
         }

@@ -6,10 +6,10 @@ import io.nekohasekai.sagernet.bg.ServiceNotification
 import io.nekohasekai.sagernet.bg.VpnAuthRuntime
 import io.nekohasekai.sagernet.bg.XrayGeoAssets
 import io.nekohasekai.sagernet.bg.autoselector.AutoSelectorRuntime
+import io.nekohasekai.sagernet.bg.stopStep
+import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.ProxyEntity
-import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.ktx.Logs
-import io.nekohasekai.sagernet.outbound.config.AutoSelectorBuild
 import io.nekohasekai.sagernet.renown.health.TunnelHealthMonitor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +22,10 @@ class ProxyInstance(profile: ProxyEntity, var service: BaseService.Interface? = 
     BoxInstance(profile) {
 
     var displayProfileName = ServiceNotification.genTitle(profile)
+
+    /** An update of the profile or a reload left the restart to the switch that is on its way. */
+    @Volatile
+    var outdated = false
 
     // for TrafficLooper
     @Volatile
@@ -37,35 +41,16 @@ class ProxyInstance(profile: ProxyEntity, var service: BaseService.Interface? = 
         healthMonitor?.triggerImmediateCheck()
     }
 
-    /**
-     * Outbound tag -> the profiles whose traffic it carries: the `proxy` exit accounts for the started profile. An
-     * auto-selector credits each member's `pool-<i>-0` to itself and the member (generate.cpp:1723-1724), a chain
-     * around one to the chain, the selector and the member; under WARP or behind the chain's hops below the selector
-     * every byte lands on `proxy`, which then accounts for the started profile and the selector.
-     */
-    val trafficMap: Map<String, List<ProxyEntity>>
-        get() = selectorTraffic ?: mapOf(CoreConfig.TAG_PROXY to listOf(profile))
-
-    @Volatile
-    private var selectorTraffic: Map<String, List<ProxyEntity>>? = null
-
     override fun buildConfig() {
         super.buildConfig()
-        selectorTraffic = config.autoSelector?.let(::selectorTrafficMap)
+        // Before what else the start waits for, so that a change to any of them meanwhile gets the reload question.
+        DataStore.currentProfile = profile.id
+        DataStore.runningProfiles = config.involvedProfileIds.map { it.toString() }
+        DataStore.runningRouteId = routeId
         val redactor = LogRedactor(hideDestinations = false)
         Logs.d(redactor.redact(config.coreConfig))
         if (config.needXray) Logs.d(redactor.redact(config.xrayConfig ?: ""))
         config.autoSelector?.rejected?.forEach { (id, reason) -> Logs.w("auto selector: member $id left out: $reason") }
-    }
-
-    private fun selectorTrafficMap(selector: AutoSelectorBuild): Map<String, List<ProxyEntity>>? {
-        val hop = if (selector.selectorId == profile.id) null else SagerDatabase.proxyDao.getById(selector.selectorId)
-        if (selector.landsOnProxy) return hop?.let { mapOf(CoreConfig.TAG_PROXY to listOf(profile, it)) }
-        val members = SagerDatabase.proxyDao.getEntities(selector.memberIds).associateBy { it.id }
-        val map = LinkedHashMap<String, List<ProxyEntity>>()
-        // TrafficLooper keeps one item per profile id and reads a tag's speed off its last profile: the member goes last.
-        for ((tag, id) in selector.members) map[tag] = listOfNotNull(profile, hop, members[id])
-        return map
     }
 
     override suspend fun init() {
@@ -97,50 +82,20 @@ class ProxyInstance(profile: ProxyEntity, var service: BaseService.Interface? = 
     }
 
     override fun close() {
-        var closeError: Throwable? = null
-        try {
+        // Silence notification/widget speed pushes immediately before closing the box so nothing resurrects notification #1.
+        looper?.silenceNotifications()
+        stopStep("health monitor") {
             healthMonitor?.stop()
             healthMonitor = null
-        } catch (error: Throwable) {
-            if (closeError == null) closeError = error else if (closeError !== error) closeError?.addSuppressed(error)
         }
-        try {
-            AutoSelectorRuntime.onClosed(this)
-        } catch (error: Throwable) {
-            closeError = error
-        }
-        try {
-            VpnAuthRuntime.onClosed(this)
-        } catch (error: Throwable) {
-            if (closeError == null) {
-                closeError = error
-            } else {
-                closeError?.addSuppressed(error)
-            }
-        }
-        try {
-            super.close()
-        } catch (error: Throwable) {
-            if (closeError == null) {
-                closeError = error
-            } else if (closeError !== error) {
-                closeError?.addSuppressed(error)
-            }
-        }
-        try {
-            runBlocking {
-                looper?.stop()
-                looper = null
-            }
+        stopStep("auto selector") { AutoSelectorRuntime.onClosed(this) }
+        stopStep("VPN sign-in") { VpnAuthRuntime.onClosed(this) }
+        stopStep("box") { super.close() }
+        stopStep("traffic") { runBlocking { looper?.stop() } }
+        looper = null
+        stopStep("traffic scope") {
             looperScope?.cancel()
             looperScope = null
-        } catch (error: Throwable) {
-            if (closeError == null) {
-                closeError = error
-            } else if (closeError !== error) {
-                closeError?.addSuppressed(error)
-            }
         }
-        closeError?.let { throw it }
     }
 }

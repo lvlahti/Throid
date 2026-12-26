@@ -2,6 +2,8 @@ package io.nekohasekai.sagernet.bg
 
 import android.annotation.SuppressLint
 import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
@@ -19,6 +21,41 @@ import android.service.quicksettings.TileService as BaseTileService
 
 @RequiresApi(24)
 class TileService : BaseTileService(), SagerConnection.Callback {
+    companion object {
+        internal data class TileDisplay(val tileState: Int, val label: String?)
+
+        internal fun resolveTileDisplay(
+            serviceState: BaseService.State,
+            profileName: String?,
+            hasActiveService: Boolean,
+            killSwitchHolding: Boolean = false,
+        ): TileDisplay {
+            if (!hasActiveService) {
+                return TileDisplay(Tile.STATE_INACTIVE, null)
+            }
+            if (killSwitchHolding && serviceState == BaseService.State.Stopped) {
+                return TileDisplay(Tile.STATE_UNAVAILABLE, null)
+            }
+            return when (serviceState) {
+                BaseService.State.Idle, BaseService.State.Stopped -> TileDisplay(Tile.STATE_INACTIVE, null)
+                BaseService.State.Connecting -> TileDisplay(Tile.STATE_ACTIVE, null)
+                BaseService.State.Connected -> TileDisplay(Tile.STATE_ACTIVE, profileName)
+                BaseService.State.Stopping -> TileDisplay(Tile.STATE_UNAVAILABLE, null)
+            }
+        }
+
+        fun requestSync(context: Context) {
+            if (Build.VERSION.SDK_INT >= 24) {
+                runCatching {
+                    BaseTileService.requestListeningState(
+                        context.applicationContext,
+                        ComponentName(context.applicationContext, TileService::class.java),
+                    )
+                }
+            }
+        }
+    }
+
     private val tileIcon by lazy { Icon.createWithResource(this, R.drawable.ic_renown_tile) }
     private var tapPending = false
 
@@ -27,20 +64,42 @@ class TileService : BaseTileService(), SagerConnection.Callback {
         updateTile(state, profileName)
 
     override fun onServiceConnected(service: ISagerNetService) {
-        updateTile(BaseService.State.values()[service.state], service.profileName)
+        updateTile(
+            BaseService.State.values().getOrNull(service.state) ?: BaseService.State.Stopped,
+            service.profileName,
+        )
         if (tapPending) {
             tapPending = false
             onClick()
         }
     }
 
+    override fun onServiceDisconnected() = updateTile(BaseService.State.Stopped, null)
+
+    override fun onBinderDied() = updateTile(BaseService.State.Stopped, null)
+
     override fun cbSelectorUpdate(id: Long) {
+        // Also sent while stopped, where the tile names no profile.
+        if (DataStore.baseService == null || !DataStore.serviceState.connected) return
         val profile = SagerDatabase.proxyDao.getById(id) ?: return
         updateTile(BaseService.State.Connected, profile.displayName())
     }
 
     override fun onStartListening() {
         super.onStartListening()
+        // Sync immediately from in-process :bg state so the tile never lingers active after disconnect.
+        val activeSvc = DataStore.baseService
+        val immediateState = if (activeSvc == null) BaseService.State.Stopped else DataStore.serviceState
+        val immediateProfile = activeSvc?.data?.proxy?.displayProfileName
+        updateTile(
+            immediateState,
+            immediateProfile,
+            hasActiveService = activeSvc != null,
+            killSwitchHolding = activeSvc?.trafficBlocked == true,
+        )
+        if (connection.outdated) {
+            connection.disconnect(this)
+        }
         connection.connect(this, this)
     }
 
@@ -53,22 +112,20 @@ class TileService : BaseTileService(), SagerConnection.Callback {
         if (isLocked) unlockAndRun(this::toggle) else toggle()
     }
 
-    private fun updateTile(serviceState: BaseService.State, profileName: String?) {
+    private fun updateTile(
+        serviceState: BaseService.State,
+        profileName: String?,
+        hasActiveService: Boolean = serviceState != BaseService.State.Idle,
+        killSwitchHolding: Boolean = DataStore.baseService?.trafficBlocked == true,
+    ) {
         qsTile?.apply {
-            label = null
+            val display = resolveTileDisplay(serviceState, profileName, hasActiveService, killSwitchHolding)
             icon = tileIcon
-            when (serviceState) {
-                BaseService.State.Idle -> state = Tile.STATE_INACTIVE
-                BaseService.State.Connecting -> state = Tile.STATE_ACTIVE
-                BaseService.State.Connected -> {
-                    label = profileName
-                    state = Tile.STATE_ACTIVE
-                }
-
-                BaseService.State.Stopping -> state = Tile.STATE_UNAVAILABLE
-                BaseService.State.Stopped -> state = Tile.STATE_INACTIVE
+            state = display.tileState
+            label = when {
+                killSwitchHolding && serviceState == BaseService.State.Stopped -> getString(R.string.kill_switch)
+                else -> display.label ?: getString(R.string.app_name)
             }
-            label = label ?: getString(R.string.app_name)
             updateTile()
         }
     }
@@ -76,7 +133,7 @@ class TileService : BaseTileService(), SagerConnection.Callback {
     private fun toggle() {
         val service = connection.service
         if (service == null) tapPending =
-            true else BaseService.State.values()[service.state].let { state ->
+            true else BaseService.State.values().getOrElse(service.state) { BaseService.State.Stopped }.let { state ->
             when {
                 state.canStop -> SagerNet.stopService()
                 state == BaseService.State.Stopped -> start()

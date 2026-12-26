@@ -14,9 +14,9 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
 
-    <!-- Throne Desktop Group Tab Strip + Corner Funnel Filter / Columns / Quick Group buttons -->
+    <!-- Throne Desktop Group Tab Strip + Overflow/Funnel Filter/Columns/Quick Group buttons -->
     <LinearLayout
-        android:id="@+id/desktop_group_bar"
+        android:id="@+id/group_tab_bar"
         android:layout_width="match_parent"
         android:layout_height="34dp"
         android:background="?attr/throneToolbarBg"
@@ -42,6 +42,17 @@
             app:tabTextAppearance="@style/TextAppearance.SagerNet.Tab"
             app:tabTextColor="?attr/throneTextMuted"
             app:tabUnboundedRipple="false" />
+
+        <ImageButton
+            android:id="@+id/group_list_button"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/group_list_all"
+            android:scaleType="center"
+            android:src="@drawable/ic_baseline_expand_more_24"
+            android:visibility="gone"
+            app:tint="?attr/throneTextMuted" />
 
         <View
             android:layout_width="1dp"

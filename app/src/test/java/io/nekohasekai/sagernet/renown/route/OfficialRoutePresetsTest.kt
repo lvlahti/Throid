@@ -51,9 +51,10 @@ class OfficialRoutePresetsTest {
         assertEquals(OutboundIds.DIRECT, profile.rules[2].outbound_id)
         assertEquals(listOf("geoip-ir", "geosite-ir"), profile.rules[2].rule_set)
 
-        // Verify directSites / directIps extraction for DNS alignment
-        assertTrue(profile.directSites().contains("ruleset:geosite-ir"))
-        assertTrue(profile.directIps().contains("ruleset:geoip-ir"))
+        // Verify routedSites extraction for DNS alignment; upstream directIps() holds literal CIDRs only
+        val directSites = profile.routedSites().filter { it.direct }.flatMap { it.sites }
+        assertTrue(directSites.contains("ruleset:geosite-ir"))
+        assertTrue(profile.rules[2].rule_set.contains("geoip-ir"))
         assertTrue(OfficialRoutePresets.isBypassIran(profile))
     }
 

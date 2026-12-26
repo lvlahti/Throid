@@ -19,6 +19,7 @@ import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.ktx.needReload
 import io.nekohasekai.sagernet.ktx.snackbar
 import io.nekohasekai.sagernet.renown.desktop.TimeSeriesChartView
+import io.nekohasekai.sagernet.ui.MainActivity
 import io.nekohasekai.sagernet.ui.ToolbarFragment
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -212,17 +213,28 @@ class TrafficHistoryFragment : ToolbarFragment(R.layout.layout_traffic_history) 
             .setTitle(R.string.traffic_reset_all)
             .setMessage(R.string.traffic_reset_confirm)
             .setPositiveButton(android.R.string.ok) { _, _ ->
+                val service = (activity as? MainActivity)?.connection?.service
                 viewLifecycleOwner.lifecycleScope.launch {
                     withContext(Dispatchers.IO) {
                         val all = SagerDatabase.proxyDao.getAll()
-                        SagerDatabase.instance.runInTransaction {
-                            for (p in all) {
-                                if (p.rx != 0L || p.tx != 0L) {
-                                    SagerDatabase.proxyDao.addTraffic(p.id, -p.rx, -p.tx)
+                        val ids = all.map { it.id }.toLongArray()
+                        var resetViaService = false
+                        if (DataStore.serviceState.canStop && service != null && ids.isNotEmpty()) {
+                            resetViaService = runCatching {
+                                service.resetTraffic(ids)
+                                true
+                            }.getOrDefault(false)
+                        }
+                        if (!resetViaService) {
+                            SagerDatabase.instance.runInTransaction {
+                                for (p in all) {
+                                    if (p.rx != 0L || p.tx != 0L) {
+                                        SagerDatabase.proxyDao.addTraffic(p.id, -p.rx, -p.tx)
+                                    }
                                 }
                             }
-                            SagerDatabase.trafficSampleDao.deleteAll()
                         }
+                        SagerDatabase.trafficSampleDao.deleteAll()
                     }
                     snackbar(R.string.traffic_reset_all).show()
                     loadData()

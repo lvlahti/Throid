@@ -2,6 +2,34 @@
 
 All notable changes to **Throid** are documented in this file.
 
+## [1.2.0] - 2026-12-26
+
+### Changed — Upstream Sync (`ThroneForAndroid` v2.1.2+HEAD & `ThroneCore` `e3bf8983`)
+- Synced 48 upstream commits from `throneproj/ThroneForAndroid` (`031a0ab7` → `8b511421`) and updated pinned `throneproj/Throne` core to `e3bf89835c5a3a95b21aa8b72981c7d2f7a45323` (`sing-box v1.15.0-beta.5` / `throneproj/sing-box v1.11.16-0.20261224121630-2cfd02932e41`, `throneproj/xray-core v1.251015.1-0.20261223140228-6347fce92e09`, Go `1.27.5`).
+- Added upstream protocols & features while preserving Throid's desktop chrome, monitoring panel, 5 themes, raw routes, and security hardening: **IKEv2**, **SSTP**, **MASQUE IP**, **DNSTT**, **MasterDNS**, **Direct**, **Kill Switch**, **Actions by Network**, **Root TUN / TPROXY**, **IP Lists**, `BackupHostFragment`, dynamic `Protocols.ALL` picker in `ProfileImports`, and LAN address display in status bar (#214).
+- Unified Room database schema at **v26** (`traffic_samples`, `resolve_route_only`, `tls_fragment_method`, `gateway_mac_address_json`) with idempotent `PRAGMA table_info` migrations (`MIGRATION_23_24`, `MIGRATION_24_25`, `MIGRATION_25_26`) and committed `26.json`.
+- Updated `ConfigGenerator.buildRawRouteSection()` to use upstream `pre.dnsSites` and remote rule-set `http_clients`.
+- Upgraded SnakeYAML to `2.7` (`ClashYaml` `loaderOptions()` + streaming nesting depth guard), adopted upstream #194 `Custom.keepXrayClientListener()` / `xrayClientListenerIndex()`, and kept both `CrashReportStore` and `CoreLog` fatal crash files in `LogExport`.
+- Updated `.github/workflows/{ci,release}.yml` to Go `1.27.5`, `script/go_core.sh` tag sourcing/hashing, and built-in preset rule-set fetching (`buildScript/fetch_rulesets.sh`).
+
+### Fixed — Disconnect Icon & Active-State Desynchronization
+- Added `ServiceNotification.NotificationGate` synchronizing `show()`/`update()`/`destroy()`, removed stale notifications via `stopForeground(STOP_FOREGROUND_REMOVE)` + `NotificationManagerCompat.cancel(notificationId)`, and restored `listenPostSpeed` lifecycle sync.
+- Added `TrafficLooper.silenceNotifications()` invoked first in `ProxyInstance.close()` and gated speed/notification/widget broadcasts on `!stopping && data.state == Connected`.
+- Hardened `CoreForeground.detach()` to cancel `NOTIFICATION_ID` when holders become empty and removed `onTimeout()`.
+- Added `TileService.resolveTileDisplay()`, `TileService.requestSync()`, `onServiceDisconnected()`, `onBinderDied()`, in-process `:bg` sync, `connection.outdated` check, and Kill Switch unavailable state.
+- Added `Widgets.resolveState()` so home-screen widgets always render `Stopped` when `DataStore.baseService == null`.
+- Reset `DataStore.serviceState = Idle` on `SagerConnection` disconnect/death in main process and guarded `VpnService`/`ProxyService`/`RootTunService` `onDestroy()` cleanup with reference checks and tile/widget sync.
+- Added `MainActivity.switchServiceMode()` to call `stopServiceAndWait()` before switching VPN/Proxy mode (preventing zombie `VpnService`), reset state in `onBinderDied()`, reconciled live state in `onResume()`, and surfaced paused-by-network & Kill Switch blocking status (with one-tap disable).
+- Updated `ProfileRowHolder` so `throneRunningMark`, bold name, left indicator, and `throneRunningRow` apply strictly when `started == true`; added `DesktopMonitoringPanel.onServiceStopped()` and reset `RuntimeStatsFragment.lastLatencyText` when disconnected.
+
+### Fixed — Codebase Audit
+- `TrafficHistoryFragment.confirmResetAll()` resets live traffic counters via `ISagerNetService.resetTraffic` when running (with DB fallback) and clears `traffic_samples`.
+- `DesktopMonitoringPanel.refreshLogs()` only auto-scrolls if already at the bottom.
+- Normalized `.lowercase(Locale.ROOT)` in `ConnectionsFragment`, `GroupSwitcherDialog`, and `CommandPaletteDialog`.
+- Updated `CommandPaletteDialog` to use `switchServiceMode()`, `startSelectedProfile()`, `R.id.nav_backup`, and `simple_list_item_1`.
+- Replaced obsolete `ToolsFragment` / `nav_tools` references with `BackupHostFragment` / `nav_backup` and exposed `NetworkActionsFragment`, `RootSettingsFragment`, and `IpListsActivity` in Desktop Settings.
+- Fixed upstream stale unit tests (`TestSettingsContractTest`, `ThrBackupTest`, `OfficialRoutePresetsTest`) and added `DisconnectStateRegressionTest`.
+
 ## [1.1.2] - 2026-12-10
 
 - Use the renamed GitHub repository `lvlahti/Throid` for update checks, release notes, About and Help links, and source attribution.

@@ -22,9 +22,9 @@ DEST="$PWD/app/libs"
 
 SCHEMA="$PWD/app/src/main/assets/schema/sing-box.json"
 mkdir -p "$(dirname "$SCHEMA")"
-TAGS=$(sed -n 's/^TAGS="\(.*\)"$/\1/p' "$THRONE_DIR/script/build_android.sh")
-test -n "$TAGS"
-(cd "$THRONE_DIR/core" && CGO_ENABLED=0 go run -trimpath -ldflags=-checklinkname=0 -tags "$TAGS,with_purego" ./cmd/schemagen -o "$SCHEMA")
+source "$THRONE_DIR/script/go_core.sh"
+test -n "$CORE_ANDROID_TAGS"
+(cd "$THRONE_DIR/core" && CGO_ENABLED=0 go run -trimpath -ldflags=-checklinkname=0 -tags "$CORE_ANDROID_TAGS,with_purego" ./cmd/schemagen -o "$SCHEMA")
 
 # Bundle the throneproj/routeprofiles snapshot (same as .github/actions/routeprofiles).
 ROUTES="$PWD/app/src/main/assets/routeprofiles"
@@ -34,6 +34,7 @@ curl -fsSL --retry 3 -o "$ROUTES/srslist.h" https://raw.githubusercontent.com/th
 test -s "$ROUTES/srslist.h"
 curl -fsSL --retry 3 https://codeload.github.com/throneproj/routeprofiles/tar.gz/refs/heads/profile \
   | tar -xz --strip-components=1 -C "$ROUTES/profile"
+bash buildScript/fetch_rulesets.sh "$PWD/app/src/main/assets/rule-sets" "$ROUTES/srslist.h"
 
 # Bundle the sing-box dashboard (same as .github/actions/sing-box-dashboard).
 DASHBOARD="$PWD/app/src/main/assets/sb-dashboard"

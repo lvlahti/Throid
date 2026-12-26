@@ -19,9 +19,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
 /**
- * The sign-in prompts of the running instance's OpenVPN/OpenConnect endpoints (the desktop's VpnAuthController without
- * the OTP auto-answer). The core pushes every status change of those endpoints; a new challenge or a refused sign-in
- * posts a notification that opens [VpnAuthActivity], and the UI follows [VpnAuthState] through cbVpnAuthUpdate.
+ * The sign-in prompts of the running instance's OpenVPN/OpenConnect/IKEv2/SSTP endpoints (the desktop's VpnAuthController
+ * without the OTP auto-answer); IKEv2 and SSTP never ask, they only fail. The core pushes every status change of those
+ * endpoints; a new challenge or a refused sign-in posts a notification that opens [VpnAuthActivity], and the UI
+ * follows [VpnAuthState] through cbVpnAuthUpdate.
  */
 object VpnAuthRuntime {
 
@@ -83,10 +84,10 @@ object VpnAuthRuntime {
             closeLocked(current)
             current
         }
-        if (closed.state != VpnAuthState.EMPTY) closed.service.data.binder.vpnAuthChanged(VpnAuthState.EMPTY.toJson())
+        if (closed.state != VpnAuthState.EMPTY) closed.service.data.binder.vpnAuthChanged(VpnAuthState.EMPTY)
     }
 
-    fun stateJson(): String = synchronized(this) { session?.state ?: VpnAuthState.EMPTY }.toJson()
+    fun state(): VpnAuthState = synchronized(this) { session?.state ?: VpnAuthState.EMPTY }
 
     /** "" or why the answer was not taken; expands `{{otp:Name}}` placeholders before submission. */
     fun submit(tag: String, id: String, answerJson: String): String {
@@ -122,7 +123,7 @@ object VpnAuthRuntime {
         if (next == session.state) return
         session.state = next
         post(session, next)
-        session.service.data.binder.vpnAuthChanged(next.toJson())
+        session.service.data.binder.vpnAuthChanged(next)
     }
 
     // The core drops an expired challenge itself, but not necessarily the moment it expires.

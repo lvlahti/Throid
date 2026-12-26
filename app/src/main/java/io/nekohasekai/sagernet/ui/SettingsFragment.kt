@@ -165,6 +165,8 @@ class SettingsFragment : ToolbarFragment(R.layout.layout_settings_desktop),
             SubTabSpec("Connection", InboundSettingsFragment::class.java),
             SubTabSpec("Testing", TestingSettingsFragment::class.java),
             SubTabSpec("Subscriptions", SubscriptionSettingsFragment::class.java),
+            SubTabSpec("Actions by Network", io.nekohasekai.sagernet.ui.settings.NetworkActionsFragment::class.java),
+            SubTabSpec("Root", io.nekohasekai.sagernet.ui.settings.RootSettingsFragment::class.java),
             SubTabSpec("Core & Logs", CoreSettingsFragment::class.java),
             SubTabSpec("Diagnostics", DiagnosticsFragment::class.java),
             SubTabSpec("Backup", BackupFragment::class.java),
@@ -175,6 +177,9 @@ class SettingsFragment : ToolbarFragment(R.layout.layout_settings_desktop),
             SubTabSpec("DNS Advanced", DnsAdvancedSettingsFragment::class.java),
             SubTabSpec("Exit / WARP", WarpSettingsFragment::class.java),
             SubTabSpec("Xray Geo", XrayGeoSettingsFragment::class.java),
+            SubTabSpec("IP Lists", action = {
+                startActivity(Intent(requireContext(), io.nekohasekai.sagernet.ui.iplist.IpListsActivity::class.java))
+            }),
         )
         TAB_TUN -> listOf(
             SubTabSpec("Tun Settings", TunSettingsFragment::class.java),
@@ -195,8 +200,10 @@ class SettingsFragment : ToolbarFragment(R.layout.layout_settings_desktop),
         InboundSettingsFragment::class.java.name -> TAB_BASIC to 2
         TestingSettingsFragment::class.java.name -> TAB_BASIC to 3
         SubscriptionSettingsFragment::class.java.name -> TAB_BASIC to 4
-        CoreSettingsFragment::class.java.name -> TAB_BASIC to 5
-        DiagnosticsFragment::class.java.name -> TAB_BASIC to 6
+        io.nekohasekai.sagernet.ui.settings.NetworkActionsFragment::class.java.name -> TAB_BASIC to 5
+        io.nekohasekai.sagernet.ui.settings.RootSettingsFragment::class.java.name -> TAB_BASIC to 6
+        CoreSettingsFragment::class.java.name -> TAB_BASIC to 7
+        DiagnosticsFragment::class.java.name -> TAB_BASIC to 8
         RoutingSettingsFragment::class.java.name -> TAB_ROUTING to 0
         DnsSettingsFragment::class.java.name -> TAB_ROUTING to 1
         DnsAdvancedSettingsFragment::class.java.name -> TAB_ROUTING to 2
