@@ -212,6 +212,29 @@ class ServiceNotification(
 
     private val buildLock = Mutex()
 
+    internal class NotificationGate {
+        private val lock = Any()
+
+        @Volatile
+        var closed: Boolean = false
+            private set
+
+        fun runIfOpen(action: () -> Unit): Boolean = synchronized(lock) {
+            if (closed) return@synchronized false
+            action()
+            true
+        }
+
+        fun closeOnce(onClose: () -> Unit): Boolean = synchronized(lock) {
+            if (closed) return@synchronized false
+            closed = true
+            onClose()
+            true
+        }
+    }
+
+    private val gate = NotificationGate()
+
     private suspend fun <T> useBuilder(f: (NotificationCompat.Builder) -> T): T = buildLock.withLock { f(builder) }
 
     init {
@@ -315,29 +338,6 @@ class ServiceNotification(
         listenPostSpeed = on
         Mobile.setScreenOff(!on)
     }
-
-    internal class NotificationGate {
-        private val lock = Any()
-
-        @Volatile
-        var closed: Boolean = false
-            private set
-
-        fun runIfOpen(action: () -> Unit): Boolean = synchronized(lock) {
-            if (closed) return@synchronized false
-            action()
-            true
-        }
-
-        fun closeOnce(onClose: () -> Unit): Boolean = synchronized(lock) {
-            if (closed) return@synchronized false
-            closed = true
-            onClose()
-            true
-        }
-    }
-
-    private val gate = NotificationGate()
 
     private suspend fun show() {
         val built = useBuilder { if (gate.closed) null else it.build() } ?: return

@@ -2,6 +2,11 @@
 
 All notable changes to **Throid** are documented in this file.
 
+## [1.2.1] - 2026-12-26
+
+### Fixed — `:bg` Startup Crash on Connect
+- Fixed a `NullPointerException` in `ServiceNotification` (`:bg` process crash on connect leading to Android `process is bad`) caused by declaring `gate` (`NotificationGate`) below the `init` block that runs `show()` immediately via `Dispatchers.Main.immediate`.
+
 ## [1.2.0] - 2026-12-26
 
 ### Changed — Upstream Sync (`ThroneForAndroid` v2.1.2+HEAD & `ThroneCore` `e3bf8983`)

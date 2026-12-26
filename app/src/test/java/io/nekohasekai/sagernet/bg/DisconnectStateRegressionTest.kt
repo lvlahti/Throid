@@ -103,4 +103,16 @@ class DisconnectStateRegressionTest {
         assertEquals(BaseService.State.Connecting, Widgets.resolveState(BaseService.State.Connecting, true))
         assertEquals(BaseService.State.Stopping, Widgets.resolveState(BaseService.State.Stopping, true))
     }
+
+    @Test
+    fun serviceNotificationDeclaresGateBeforeInit() {
+        val file = listOf(
+            java.io.File("src/main/java/io/nekohasekai/sagernet/bg/ServiceNotification.kt"),
+            java.io.File("app/src/main/java/io/nekohasekai/sagernet/bg/ServiceNotification.kt"),
+        ).firstOrNull { it.exists() } ?: error("ServiceNotification.kt not found")
+        val source = file.readText()
+        val gateIdx = source.indexOf("private val gate = NotificationGate()")
+        val initIdx = source.indexOf("init {")
+        assertTrue("Expected gate declaration before init block (gateIdx=$gateIdx, initIdx=$initIdx)", gateIdx in 0 until initIdx)
+    }
 }
