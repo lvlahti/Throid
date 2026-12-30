@@ -26,7 +26,14 @@ object UpdateScheduler {
             val result = withContext(Dispatchers.IO) { UpdateChecker.check(applicationContext) }
             if (result is UpdateChecker.Result.Available) {
                 val offer = result.offer
-                if (offer.versionCode == 0L || offer.versionCode != DataStore.updateSkippedVersionCode) {
+                if (!UpdatePromptPolicy.isVersionSkipped(
+                        offer.versionCode,
+                        offer.versionName,
+                        offer.release.tag,
+                        DataStore.updateSkippedVersionCode,
+                        DataStore.updateSkippedTag,
+                    )
+                ) {
                     UpdateNotifications.available(applicationContext, offer)
                 }
             }

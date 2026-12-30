@@ -528,7 +528,7 @@ object SettingsRegistry {
     @JvmField val LOG_FONT_SIZE = int("logFontSize", 0, Phone)
     @JvmField val LOG_EXPORT_REDACT = bool("logExportRedact", true, Phone)
     @JvmField val APP_TLS_VERSION = string("appTLSVersion", "1.2", Phone)
-    @JvmField val UPDATE_CHECK_AUTO = bool("updateCheckAuto", false, Phone)
+    @JvmField val UPDATE_CHECK_AUTO = bool("updateCheckAuto", true, Phone)
     /** The preview version whose hint was dismissed; the hint stays hidden for that version only. */
     @JvmField val PREVIEW_HINT_DISMISSED_VERSION = string("previewHintDismissedVersion", "", Phone)
 
@@ -552,6 +552,8 @@ object SettingsRegistry {
     @JvmField val DEVICE_NAME = string("deviceName", "", Device)
 
     @JvmField val UPDATE_SKIPPED_VERSION_CODE = long("updateSkippedVersionCode", 0L, Device)
+    @JvmField val UPDATE_SKIPPED_TAG = string("updateSkippedTag", "", Device)
+    @JvmField val UPDATE_LAST_CHECK_AT = long("updateLastCheckAt", 0L, Device)
     /** The install of the app whose connection is on (PackageReplacedReceiver), 0 = none. */
     @JvmField val RESUME_AFTER_UPDATE = long("resumeAfterUpdate", 0L, Device)
     @JvmField val BATTERY_PROMPT_SHOWN = bool("batteryPromptShown", false, Device)

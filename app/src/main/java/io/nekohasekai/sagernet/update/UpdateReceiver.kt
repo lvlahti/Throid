@@ -12,6 +12,7 @@ class UpdateReceiver : BroadcastReceiver() {
         const val ACTION_CANCEL = "io.nekohasekai.sagernet.update.CANCEL"
         const val ACTION_SKIP = "io.nekohasekai.sagernet.update.SKIP"
         const val EXTRA_VERSION_CODE = "versionCode"
+        const val EXTRA_VERSION_NAME = "versionName"
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -20,6 +21,7 @@ class UpdateReceiver : BroadcastReceiver() {
             ACTION_CANCEL -> UpdateManager.cancel()
             ACTION_SKIP -> {
                 DataStore.updateSkippedVersionCode = intent.getLongExtra(EXTRA_VERSION_CODE, 0)
+                DataStore.updateSkippedTag = intent.getStringExtra(EXTRA_VERSION_NAME).orEmpty()
                 UpdateNotifications.cancelAvailable(context)
             }
         }

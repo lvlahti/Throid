@@ -20,6 +20,14 @@ import io.nekohasekai.sagernet.ktx.launchCustomTab
 object ReleaseNotes {
 
     private const val HEADING = "#### "
+    private val keepAChangelogHeading = Regex("""^##\s+\[?v?([^\]\s]+)\]?(?:\s+-\s+.*)?$""")
+
+    private fun parseHeading(line: String): String? {
+        if (line.startsWith(HEADING)) return line.substring(HEADING.length).trim()
+        val match = keepAChangelogHeading.matchEntire(line.trim()) ?: return null
+        val candidate = match.groupValues[1]
+        return candidate.takeIf { Semver.parse(it) != null }
+    }
 
     /** Sections after [installed] up to [target]; a stable release's own section covers its pre-releases. */
     fun select(changelog: String, installed: String, target: String): String {
@@ -38,9 +46,10 @@ object ReleaseNotes {
             sections += "$HEADING$heading\n\n$text"
         }
         for (line in changelog.lineSequence().map { it.removeSuffix("\r") }) {
-            if (line.startsWith(HEADING)) {
+            val parsedHeading = parseHeading(line)
+            if (parsedHeading != null) {
                 flush()
-                heading = line.substring(HEADING.length).trim()
+                heading = parsedHeading
                 body.clear()
             } else {
                 body += line

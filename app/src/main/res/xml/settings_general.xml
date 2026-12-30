@@ -91,6 +91,11 @@
     <PreferenceCategory
         app:key="cag_updates"
         app:title="@string/cag_updates">
+        <Preference
+            app:icon="@drawable/ic_baseline_download_24"
+            app:key="checkUpdatesNow"
+            app:persistent="false"
+            app:title="@string/update_check" />
         <SwitchPreference
             app:icon="@drawable/ic_baseline_update_24"
             app:key="allow_beta_update"

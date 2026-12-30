@@ -6,7 +6,9 @@ import android.view.View
 import androidx.appcompat.widget.PopupMenu
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.nekohasekai.sagernet.BootReceiver
+import io.nekohasekai.sagernet.BuildConfig
 import io.nekohasekai.sagernet.Key
+import io.nekohasekai.sagernet.update.UpdateActivity
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.bg.BaseService
@@ -82,8 +84,11 @@ class DesktopMenuController(
             isEnabled = DataStore.serviceState.started
         }
 
-        m.add(2, 107, 8, R.string.menu_about)
-        m.add(2, 108, 9, R.string.desktop_exit)
+        if (BuildConfig.IN_APP_UPDATER) {
+            m.add(2, 111, 8, R.string.update_check)
+        }
+        m.add(2, 107, 9, R.string.menu_about)
+        m.add(2, 108, 10, R.string.desktop_exit)
 
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
@@ -129,6 +134,7 @@ class DesktopMenuController(
                 110 -> {
                     ensureServersShown()?.showRunningProfile()
                 }
+                111 -> UpdateActivity.start(activity)
                 107 -> activity.displayFragmentWithId(R.id.nav_about)
                 108 -> {
                     if (DataStore.serviceState.canStop) SagerNet.stopService()

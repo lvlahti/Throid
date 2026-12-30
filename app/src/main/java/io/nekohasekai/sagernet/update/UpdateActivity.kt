@@ -28,8 +28,16 @@ import kotlinx.coroutines.launch
 class UpdateActivity : ThemedActivity() {
 
     companion object {
+        private const val EXTRA_AUTO_PROMPT = "auto_prompt"
+
         fun start(context: Context) {
             context.startActivity(Intent(context, UpdateActivity::class.java))
+        }
+
+        fun startAutoPrompt(context: Context) {
+            context.startActivity(
+                Intent(context, UpdateActivity::class.java).putExtra(EXTRA_AUTO_PROMPT, true)
+            )
         }
     }
 
@@ -37,6 +45,7 @@ class UpdateActivity : ThemedActivity() {
 
     private lateinit var binding: LayoutUpdateBinding
     private var awaitingPermission: UpdateChecker.Offer? = null
+    private var renderedOfferKey: String? = null
 
     private val unknownSources = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val offer = awaitingPermission ?: return@registerForActivityResult
@@ -52,10 +61,22 @@ class UpdateActivity : ThemedActivity() {
         binding = LayoutUpdateBinding.inflate(layoutInflater)
         setContentView(binding.root)
         setFinishOnTouchOutside(false)
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val available = UpdateManager.state.value as? State.Available
+                if (available != null) {
+                    if (binding.dontShowAgain.isChecked) UpdateManager.skipOffer(available.offer)
+                    UpdateManager.dismiss()
+                }
+                finish()
+            }
+        })
         if (savedInstanceState == null) {
+            val isAutoPrompt = intent?.getBooleanExtra(EXTRA_AUTO_PROMPT, false) == true
             val state = UpdateManager.state.value
-            if (state is State.Idle || state is State.UpToDate || state is State.Available ||
-                state is State.Failed && state.offer == null
+            val reuseAvailable = isAutoPrompt && state is State.Available
+            if (!reuseAvailable && (state is State.Idle || state is State.UpToDate || state is State.Available ||
+                    state is State.Failed && state.offer == null)
             ) {
                 UpdateManager.check()
             }
@@ -85,6 +106,7 @@ class UpdateActivity : ThemedActivity() {
             awaitingPermission = null
         }
         binding.progressText.visibility = View.GONE
+        binding.dontShowAgain.visibility = View.GONE
         when (state) {
             State.Idle -> finish()
             State.Checking -> {
@@ -161,7 +183,16 @@ class UpdateActivity : ThemedActivity() {
     }
 
     private fun renderOffer(offer: UpdateChecker.Offer) {
+        val offerKey = UpdatePromptPolicy.versionKey(offer.versionCode, offer.versionName, offer.release.tag)
+        if (renderedOfferKey != offerKey) {
+            binding.dontShowAgain.isChecked = false
+            renderedOfferKey = offerKey
+        }
+        binding.dontShowAgain.visibility = View.VISIBLE
+
         val message = SpannableStringBuilder(buildString {
+            appendLine(getString(R.string.update_prompt_message, offer.versionName, BuildConfig.VERSION_NAME))
+            appendLine()
             appendLine(getString(R.string.update_current_version, BuildConfig.VERSION_NAME))
             val newVersion = if (offer.release.prerelease) R.string.update_new_version_pre else R.string.update_new_version
             appendLine(getString(newVersion, offer.versionName))
@@ -174,20 +205,22 @@ class UpdateActivity : ThemedActivity() {
         if (offer.notes.isNotEmpty()) message.append("\n\n").append(ReleaseNotes.render(offer.notes, binding.message))
         if (offer.installable) message.append("\n\n").append(getString(R.string.update_restart_note))
         show(getString(R.string.update_dialog_title), message)
-        val later = getString(R.string.update_action_later) to {
+        val decline = getString(R.string.update_action_no) to {
+            if (binding.dontShowAgain.isChecked) UpdateManager.skipOffer(offer)
             UpdateManager.dismiss()
             finish()
         }
         if (offer.installable) {
             buttons(
                 neutral = getString(R.string.update_action_browser) to { openReleasePage(offer) },
-                negative = later,
+                negative = decline,
                 positive = getString(R.string.update_action_update) to { startUpdate(offer) },
             )
         } else {
             buttons(
-                negative = later,
+                negative = decline,
                 positive = getString(R.string.update_action_browser) to {
+                    if (binding.dontShowAgain.isChecked) UpdateManager.skipOffer(offer)
                     openReleasePage(offer)
                     UpdateManager.dismiss()
                     finish()
@@ -197,6 +230,7 @@ class UpdateActivity : ThemedActivity() {
     }
 
     private fun renderPermission(offer: UpdateChecker.Offer) {
+        binding.dontShowAgain.visibility = View.GONE
         show(getString(R.string.update_permission_title), getString(R.string.update_permission_message))
         buttons(
             negative = getString(android.R.string.cancel) to {

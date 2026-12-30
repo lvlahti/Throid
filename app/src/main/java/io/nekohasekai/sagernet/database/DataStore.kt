@@ -43,6 +43,8 @@ object DataStore {
     var appTLSVersion by SettingsRegistry.APP_TLS_VERSION
     var updateCheckAuto by SettingsRegistry.UPDATE_CHECK_AUTO
     var updateSkippedVersionCode by SettingsRegistry.UPDATE_SKIPPED_VERSION_CODE
+    var updateSkippedTag by SettingsRegistry.UPDATE_SKIPPED_TAG
+    var updateLastCheckAt by SettingsRegistry.UPDATE_LAST_CHECK_AT
     var resumeAfterUpdate by SettingsRegistry.RESUME_AFTER_UPDATE
     var batteryPromptShown by SettingsRegistry.BATTERY_PROMPT_SHOWN
     var logExportRedact by SettingsRegistry.LOG_EXPORT_REDACT

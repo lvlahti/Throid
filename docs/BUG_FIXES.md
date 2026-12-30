@@ -262,4 +262,16 @@ This document records every upstream bug, security vulnerability, and reliabilit
 - **Implemented Fix:** Marked `SagerNet.underlyingNetwork` `@Volatile`, extracted pure Kotlin `NetworkChangePolicy` and `PowerWakePolicy`, added off-thread bounded retry + loss-aware health check triggering in `BaseService.preInit()`, wired Light Doze & screen-wake receivers in `BaseService`, updated `NativeInterface` to sync `underlyingNetwork` and reset on invalidated IPs / post-loss regain, and upgraded `TunnelHealthMonitor` (default `true`, offline-aware, pause-aware, 4s confirm & interactive post-reset verification probe).
 - **Regression Tests:** Added `NetworkChangePolicyTest` and `PowerWakePolicyTest`, expanded `TunnelHealthBackoffTest`, and updated `SettingsAuditRegressionTest`.
 
+---
+
+## 24. Daily Startup Update Popup, In-App GitHub Updater UI, Changelog Parsing & Permanent Release Signing — v1.2.5
+
+- **Root Causes:**
+  1. Updating `v1.2.3` → `v1.2.4` failed on HyperOS with **App not installed as package appears to be invalid** because no release signing secrets were configured in `lvlahti/Throid`; CI fell back to `assembleOssDebug` with a random ephemeral `debug.keystore` on every run (`v1.2.3` cert `a2bd8dbf...` ≠ `v1.2.4` cert `b48b8503...`) and omitted `renown-update.json`.
+  2. Automatic daily update checking defaulted to `false` and only posted a background notification instead of showing a foreground startup popup with a strict per-version **Don't show again for this version** checkbox.
+  3. The existing in-app GitHub updater (`UpdateActivity`) was only reachable inside `About`, missing from the `Program` menu, `Settings → Basic → General → Updates`, and `Command Palette`.
+  4. `ReleaseNotes.select()` only matched `#### <version>` headings and returned empty release notes for Throid's Keep-a-Changelog `## [x.y.z] - YYYY-MM-DD` headings; several localized `update_*` strings still said `Throne`.
+- **Implemented Fix:** Added pure `UpdatePromptPolicy` (24h cadence + strict per-version skip), defaulted `UPDATE_CHECK_AUTO` to `true`, added `UPDATE_SKIPPED_TAG` / `UPDATE_LAST_CHECK_AT`, wired `UpdateManager.checkOnStartup()` in `MainActivity`, added `MaterialCheckBox` (`dont_show_again`) and `No` / `Update` actions to `UpdateActivity` / `layout_update.xml`, added prominent `Check for updates` entry points in `DesktopMenuController`, `settings_general.xml` / `GeneralSettingsScreens.kt`, and `CommandPaletteDialog`, fixed `ReleaseNotes.select()`, updated localized strings (en/fa/ru/zh-rCN), enabled V1+V2+V3 signing in `Helpers.kt`, and configured permanent RSA-4096 PKCS12 release signing + `UPDATE_SIGNER_SHA256` secrets in GitHub Actions.
+- **Regression Tests:** Added `UpdatePromptPolicyTest`, expanded `ReleaseNotesTest` and `SettingsAuditRegressionTest`.
+
 

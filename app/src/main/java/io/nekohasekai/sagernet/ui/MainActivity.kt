@@ -240,6 +240,7 @@ class MainActivity : ThemedActivity(),
         if (savedInstanceState == null) {
             firstStart.start()
             if (intent?.getBooleanExtra(PlatformNotifications.EXTRA_WIFI_PERMISSION, false) == true) wifiFlow.run()
+            io.nekohasekai.sagernet.update.UpdateManager.checkOnStartup(this)
         }
         runOnDefaultDispatcher { AppShortcuts.publish(applicationContext) }
 

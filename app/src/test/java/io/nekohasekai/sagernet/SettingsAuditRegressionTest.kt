@@ -41,4 +41,12 @@ class SettingsAuditRegressionTest {
         assertEquals("127.0.0.1", SettingsRegistry.LOOPBACK_ADDRESS)
         assertNotNull(SettingsRegistry.find("inbound_address"))
     }
+
+    @Test
+    fun updateAutoCheckAndSkipSettingsAreRegistered() {
+        assertSame(SettingsRegistry.UPDATE_CHECK_AUTO, SettingsRegistry.find("updateCheckAuto"))
+        assertEquals(true, SettingsRegistry.UPDATE_CHECK_AUTO.default)
+        assertSame(SettingsRegistry.UPDATE_SKIPPED_TAG, SettingsRegistry.find("updateSkippedTag"))
+        assertSame(SettingsRegistry.UPDATE_LAST_CHECK_AT, SettingsRegistry.find("updateLastCheckAt"))
+    }
 }

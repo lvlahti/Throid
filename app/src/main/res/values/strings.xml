@@ -1897,6 +1897,9 @@
     <string name="update_browser_only">This update cannot be installed from the app (%s). Download it from the release page.</string>
     <string name="update_reason_no_manifest">the release has no update manifest</string>
     <string name="update_reason_no_abi">no APK for %s</string>
+    <string name="update_prompt_message">Version %1$s is ready. Your current version (%2$s) is outdated. Do you want to update now?</string>
+    <string name="update_dont_show_this_version">Don\'t show again for this version</string>
+    <string name="update_action_no">No</string>
     <string name="update_action_update">Update</string>
     <string name="update_action_browser">Open in browser</string>
     <string name="update_action_later">Later</string>
@@ -1933,7 +1936,7 @@
     <string name="allow_beta_update">Allow updating to beta versions</string>
     <string name="allow_beta_update_sum">Also offer pre-releases when checking for updates</string>
     <string name="update_check_auto">Check for updates daily</string>
-    <string name="update_check_auto_sum">Show a notification when a new version is available</string>
+    <string name="update_check_auto_sum">Check once a day and prompt when a new version is available</string>
 
     <!-- Logs -->
     <string name="log_share">Share logs</string>

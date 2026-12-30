@@ -46,9 +46,17 @@ object UpdateNotifications {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
 
-    private fun receiverIntent(context: Context, action: String, versionCode: Long = 0) = PendingIntent.getBroadcast(
+    private fun receiverIntent(
+        context: Context,
+        action: String,
+        versionCode: Long = 0,
+        versionName: String = "",
+    ) = PendingIntent.getBroadcast(
         context, action.hashCode(),
-        Intent(context, UpdateReceiver::class.java).setAction(action).putExtra(UpdateReceiver.EXTRA_VERSION_CODE, versionCode),
+        Intent(context, UpdateReceiver::class.java)
+            .setAction(action)
+            .putExtra(UpdateReceiver.EXTRA_VERSION_CODE, versionCode)
+            .putExtra(UpdateReceiver.EXTRA_VERSION_NAME, versionName),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
 
@@ -58,10 +66,10 @@ object UpdateNotifications {
             .setContentTitle(context.getString(R.string.update_notification_available, offer.versionName))
             .setContentText(context.getString(R.string.update_notification_available_text))
             .setAutoCancel(true)
-        if (offer.versionCode > 0) {
+        if (offer.versionCode > 0 || offer.versionName.isNotBlank()) {
             builder.addAction(
                 0, context.getString(R.string.update_action_skip),
-                receiverIntent(context, UpdateReceiver.ACTION_SKIP, offer.versionCode)
+                receiverIntent(context, UpdateReceiver.ACTION_SKIP, offer.versionCode, offer.versionName)
             )
         }
         post(context, ID_AVAILABLE, builder)

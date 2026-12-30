@@ -37,6 +37,7 @@ import io.nekohasekai.sagernet.ktx.needReload
 import io.nekohasekai.sagernet.ktx.remove
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 import io.nekohasekai.sagernet.ui.MainActivity
+import io.nekohasekai.sagernet.update.UpdateActivity
 import io.nekohasekai.sagernet.update.UpdateScheduler
 import io.nekohasekai.sagernet.utils.AlwaysOnVpn
 import io.nekohasekai.sagernet.utils.AppLocale
@@ -136,6 +137,13 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
         }
 
         pref<Preference>(KEY_UPDATES).isVisible = BuildConfig.IN_APP_UPDATER
+        pref<Preference>(KEY_CHECK_UPDATES).apply {
+            summary = getString(R.string.update_current_version, BuildConfig.VERSION_NAME)
+            setOnPreferenceClickListener {
+                UpdateActivity.start(requireContext())
+                true
+            }
+        }
         pref<Preference>(SettingsRegistry.UPDATE_CHECK_AUTO.key).setOnPreferenceChangeListener { _, newValue ->
             UpdateScheduler.schedule(enabled = newValue as Boolean)
             true
@@ -248,6 +256,7 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
         const val KEY_BATTERY_OPTIMIZATION = "batteryOptimization"
         const val KEY_BACKGROUND_RESTRICTIONS = "backgroundRestrictions"
         const val KEY_UPDATES = "cag_updates"
+        const val KEY_CHECK_UPDATES = "checkUpdatesNow"
         const val KEY_ROOT_SETTINGS = "rootSettings"
     }
 }

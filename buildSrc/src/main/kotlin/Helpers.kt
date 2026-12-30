@@ -135,6 +135,9 @@ fun Project.setupAppCommon() {
             storePassword = storePass
             keyAlias = alias
             keyPassword = keyPass
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
         buildTypes.getByName("release").signingConfig = release
     }

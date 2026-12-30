@@ -2,6 +2,14 @@
 
 All notable changes to **Throid** are documented in this file.
 
+## [1.2.5] - 2026-12-30
+
+### Added — Daily Startup Update Popup, In-App GitHub Updater & Permanent Release Signing
+- **Daily startup update check & popup (`UpdatePromptPolicy`, `UpdateManager`, `UpdateActivity`):** Defaults `updateCheckAuto` to `true`, checks GitHub once per day on app launch (without advancing `updateLastCheckAt` when offline), and displays an interactive popup when a newer version is available with **Update**, **No**, and a **Don't show again for this version** checkbox. Skipping applies strictly to that single release (`versionCode` / normalized tag), so any future newer release prompts automatically again.
+- **Prominent Check for updates entry points:** Added direct **Check for updates** (`بررسی به‌روزرسانی‌ها`) triggers to the `Program` menu (`DesktopMenuController`), `Settings → Basic → General → Updates` (`settings_general.xml` + `GeneralSettingsFragment`, showing the current version), and `Command Palette` (`CommandPaletteDialog`), in addition to `About`.
+- **Keep-a-Changelog release notes & branding:** Updated `ReleaseNotes.select()` to parse `## [x.y.z] - YYYY-MM-DD` headings alongside legacy `#### x.y.z` headings and replaced leftover `Throne` mentions in `update_*` translations (fa/ru/zh-rCN) with `Throid`.
+- **Permanent Release APK signing (V1+V2+V3) & `renown-update.json`:** Configured permanent RSA-4096 PKCS12 release keystore secrets in GitHub Actions and enabled V1+V2+V3 signing in `buildSrc/src/main/kotlin/Helpers.kt` so `Throid Release` builds signed Release APKs (`com.lvlahti.renown`) and publishes `renown-update.json` for seamless verified in-app updates directly from GitHub without signature-mismatch / invalid-package errors.
+
 ## [1.2.4] - 2026-12-30
 
 ### Fixed — Half-Dead / Zombie VPN Tunnel Recovery

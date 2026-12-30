@@ -10,7 +10,9 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import io.nekohasekai.sagernet.BuildConfig
 import io.nekohasekai.sagernet.Key
+import io.nekohasekai.sagernet.update.UpdateActivity
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.database.DataStore
@@ -110,6 +112,16 @@ object CommandPaletteDialog {
                 action = { activity.startActivity(Intent(activity, RouteTesterActivity::class.java)) },
             )
         )
+        if (BuildConfig.IN_APP_UPDATER) {
+            out.add(
+                PaletteItem(
+                    title = activity.getString(R.string.update_check),
+                    subtitle = "Action · GitHub Updates",
+                    searchText = "check update updates upgrade version github release download",
+                    action = { UpdateActivity.start(activity) },
+                )
+            )
+        }
 
         // Navigation destinations
         val navTargets = listOf(

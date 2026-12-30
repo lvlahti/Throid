@@ -1,5 +1,6 @@
 package io.nekohasekai.sagernet.update
 
+import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
@@ -7,6 +8,7 @@ import android.content.pm.PackageInstaller
 import android.os.Build
 import io.nekohasekai.sagernet.BuildConfig
 import io.nekohasekai.sagernet.R
+import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.USER_AGENT
 import io.nekohasekai.sagernet.ktx.app
@@ -16,15 +18,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
+import java.lang.ref.WeakReference
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -55,6 +60,12 @@ object UpdateManager {
     private var job: Job? = null
 
     @Volatile
+    private var startupCheckJob: Job? = null
+
+    @Volatile
+    private var promptedSessionKey: String? = null
+
+    @Volatile
     private var call: Call? = null
 
     /** Set by [UpdateActivity] while it shows the state, so failures need no notification. */
@@ -72,6 +83,57 @@ object UpdateManager {
         if (BuildConfig.IN_APP_UPDATER) UpdateScheduler.schedule()
     }
 
+    fun skipOffer(offer: UpdateChecker.Offer) {
+        DataStore.updateSkippedVersionCode = offer.versionCode
+        DataStore.updateSkippedTag = UpdatePromptPolicy.normalizeTag(offer.versionName, offer.release.tag)
+        UpdateNotifications.cancelAvailable(app)
+    }
+
+    fun checkOnStartup(activity: Activity) {
+        if (!BuildConfig.IN_APP_UPDATER || !DataStore.updateCheckAuto) return
+        if (_state.value.busy || uiVisible || startupCheckJob?.isActive == true) return
+        if (!UpdatePromptPolicy.shouldRunDailyCheck(DataStore.updateLastCheckAt, System.currentTimeMillis())) return
+        val activityRef = WeakReference(activity)
+        startupCheckJob = scope.launch {
+            delay(1_500L)
+            if (_state.value.busy || uiVisible) return@launch
+            val result = UpdateChecker.check(app, withNotes = true)
+            ensureActive()
+            if (result is UpdateChecker.Result.UpToDate || result is UpdateChecker.Result.Available) {
+                DataStore.updateLastCheckAt = System.currentTimeMillis()
+            }
+            if (result is UpdateChecker.Result.Available) {
+                val offer = result.offer
+                if (UpdatePromptPolicy.shouldShowStartupPrompt(
+                        offer.versionCode,
+                        offer.versionName,
+                        offer.release.tag,
+                        DataStore.updateSkippedVersionCode,
+                        DataStore.updateSkippedTag,
+                        promptedSessionKey,
+                    )
+                ) {
+                    promptedSessionKey = UpdatePromptPolicy.versionKey(
+                        offer.versionCode,
+                        offer.versionName,
+                        offer.release.tag,
+                    )
+                    if (!_state.value.busy) {
+                        _state.value = State.Available(offer)
+                        withContext(Dispatchers.Main.immediate) {
+                            val host = activityRef.get()
+                            if (host != null && !host.isFinishing && !host.isDestroyed && !uiVisible && isForeground()) {
+                                UpdateActivity.startAutoPrompt(host)
+                            } else {
+                                UpdateNotifications.available(app, offer)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Synchronized
     fun check() {
         if (_state.value.busy) return
@@ -79,6 +141,9 @@ object UpdateManager {
         job = scope.launch {
             val result = UpdateChecker.check(app, withNotes = true)
             ensureActive()
+            if (result is UpdateChecker.Result.UpToDate || result is UpdateChecker.Result.Available) {
+                DataStore.updateLastCheckAt = System.currentTimeMillis()
+            }
             _state.value = when (result) {
                 is UpdateChecker.Result.UpToDate -> State.UpToDate
                 is UpdateChecker.Result.Available -> State.Available(result.offer)
