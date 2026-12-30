@@ -250,4 +250,16 @@ This document records every upstream bug, security vulnerability, and reliabilit
 - **Additional Enhancement:** Added **Bypass Iran** toggle and **Per-App VPN Bypass** actions to `CommandPaletteDialog`.
 - **Regression Tests:** Added `SettingsAuditRegressionTest`, expanded `ThemePolarityTest` and `CoreApiClientTest`.
 
+---
+
+## 23. Half-Dead / Zombie VPN Tunnel Recovery Audit — v1.2.4
+
+- **Root Causes (VPN icon stays visible and app shows `Connected`, yet internet stops working until manual disconnect/reconnect):**
+  1. `BaseService.preInit()` returned early and dropped `SagerNet.underlyingNetwork` / `VpnService.updateUnderlyingNetwork()` updates whenever `getLinkProperties(network)` was briefly `null` during Wi-Fi ↔ cellular transitions.
+  2. `NativeInterface.checkDefaultInterfaceUpdate()` skipped `box.resetNetwork()` when local IP addresses were replaced on the same interface/network (DHCP, CGNAT, roaming) and never cleared `lastResetNetwork` in `clearInterface()`, suppressing resets when the same `Network` handle returned after loss.
+  3. `BaseService` only reacted to Deep Doze (`ACTION_DEVICE_IDLE_MODE_CHANGED`), ignoring Light Doze (`ACTION_DEVICE_LIGHT_IDLE_MODE_CHANGED`), delayed Deep Doze exits on OEM ROMs (MIUI/HyperOS), and screen wake (`ACTION_SCREEN_ON` / `ACTION_USER_PRESENT`).
+  4. `TunnelHealthMonitor` defaulted to `false` in `SettingsRegistry`, probed and burned its 15-minute `ReconnectBudget` while completely offline, did not skip Deep-Doze-paused boxes, and waited a full interval after `resetNetwork()` before escalating a still-dead tunnel.
+- **Implemented Fix:** Marked `SagerNet.underlyingNetwork` `@Volatile`, extracted pure Kotlin `NetworkChangePolicy` and `PowerWakePolicy`, added off-thread bounded retry + loss-aware health check triggering in `BaseService.preInit()`, wired Light Doze & screen-wake receivers in `BaseService`, updated `NativeInterface` to sync `underlyingNetwork` and reset on invalidated IPs / post-loss regain, and upgraded `TunnelHealthMonitor` (default `true`, offline-aware, pause-aware, 4s confirm & interactive post-reset verification probe).
+- **Regression Tests:** Added `NetworkChangePolicyTest` and `PowerWakePolicyTest`, expanded `TunnelHealthBackoffTest`, and updated `SettingsAuditRegressionTest`.
+
 

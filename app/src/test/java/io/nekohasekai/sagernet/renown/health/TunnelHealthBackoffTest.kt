@@ -122,4 +122,60 @@ class TunnelHealthBackoffTest {
             policy.onProbeFailureDecision(t).action,
         )
     }
+
+    @Test
+    fun networkUnavailableClearsFailuresWithoutBurningReconnectBudget() {
+        val budget = TunnelHealthMonitor.ReconnectBudget()
+        val policy = TunnelHealthMonitor.BackoffPolicy(
+            baseIntervalMs = 60_000L,
+            failureThreshold = 2,
+            maxFullReconnectsPerWindow = 1,
+            circuitWindowMs = 900_000L,
+            reconnectBudget = budget,
+        )
+
+        // One transient failure followed by losing internet should clear partial failure state.
+        assertEquals(TunnelHealthMonitor.RecoveryAction.NONE, policy.onProbeFailureDecision(1_000L).action)
+        assertEquals(1, policy.consecutiveFailures)
+
+        assertEquals(60_000L, policy.onNetworkUnavailable(screenInteractive = true))
+        assertEquals(0, policy.consecutiveFailures)
+        assertEquals(180_000L, policy.onNetworkUnavailable(screenInteractive = false))
+
+        // Full reconnect budget must still be completely untouched.
+        assertTrue(budget.tryAcquire(nowMs = 2_000L, limit = 1, windowMs = 900_000L))
+        assertFalse(budget.tryAcquire(nowMs = 3_000L, limit = 1, windowMs = 900_000L))
+    }
+
+    @Test
+    fun postResetVerifyFailureEscalatesImmediatelyUntilCircuitBreakerTrips() {
+        val budget = TunnelHealthMonitor.ReconnectBudget()
+        val policy = TunnelHealthMonitor.BackoffPolicy(
+            baseIntervalMs = 60_000L,
+            maxIntervalMs = 300_000L,
+            failureThreshold = 1,
+            maxFullReconnectsPerWindow = 1,
+            circuitWindowMs = 900_000L,
+            reconnectBudget = budget,
+        )
+
+        // First soft reset failed verification -> escalates straight to FULL_RECONNECT.
+        assertEquals(TunnelHealthMonitor.RecoveryAction.RESET_NETWORK, policy.onProbeFailureDecision(1_000L).action)
+        val firstEscalation = policy.onPostResetVerifyFailed(nowMs = 5_000L, screenInteractive = true)
+        assertEquals(TunnelHealthMonitor.RecoveryAction.FULL_RECONNECT, firstEscalation.action)
+        assertEquals(60_000L, firstEscalation.nextDelayMs)
+
+        // Second post-reset verification failure inside the same window -> NONE with capped backoff.
+        val second = policy.onPostResetVerifyFailed(nowMs = 65_000L, screenInteractive = true)
+        assertEquals(TunnelHealthMonitor.RecoveryAction.NONE, second.action)
+        assertEquals(120_000L, second.nextDelayMs)
+
+        val third = policy.onPostResetVerifyFailed(nowMs = 185_000L, screenInteractive = true)
+        assertEquals(TunnelHealthMonitor.RecoveryAction.NONE, third.action)
+        assertEquals(240_000L, third.nextDelayMs)
+
+        val fourth = policy.onPostResetVerifyFailed(nowMs = 425_000L, screenInteractive = true)
+        assertEquals(TunnelHealthMonitor.RecoveryAction.NONE, fourth.action)
+        assertEquals(300_000L, fourth.nextDelayMs)
+    }
 }

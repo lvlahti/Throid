@@ -1,19 +1,22 @@
 package io.nekohasekai.sagernet.renown.health
 
+import android.net.NetworkCapabilities
 import android.os.SystemClock
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.bg.BaseService
+import io.nekohasekai.sagernet.bg.proto.ProxyInstance
 import io.nekohasekai.sagernet.bg.proto.urlTestCurrent
-import io.nekohasekai.sagernet.database.StoredProfiles
-import io.nekohasekai.sagernet.outbound.config.exitsThroughVpn
 import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.database.StoredProfiles
 import io.nekohasekai.sagernet.ktx.Logs
+import io.nekohasekai.sagernet.outbound.config.exitsThroughVpn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -28,11 +31,24 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   escalates to a full tunnel reconnect protected by a sliding-window circuit breaker so offline
  *   networks never trigger uncontrolled reconnection loops or drain battery.
  * - Owns and cleanly cancels its CoroutineScope on `stop()`.
+ *
+ * v1.2.4 improvements:
+ * - Offline-aware: skips probes and clears partial failures without burning [ReconnectBudget]
+ *   whenever no underlying internet network is available.
+ * - Pause-aware: skips probing while the box is paused for Deep Doze.
+ * - Fast post-reset verification probe when interactive so a truly dead tunnel escalates promptly
+ *   to a bounded full reconnect instead of hanging for another full interval.
  */
 class TunnelHealthMonitor(
     private val data: BaseService.Data,
     private val onFullReconnect: () -> Unit = { SagerNet.reloadService() },
     externalScope: CoroutineScope? = null,
+    private val hasUnderlyingNetwork: () -> Boolean = ::defaultHasUnderlyingNetwork,
+    private val isScreenInteractive: () -> Boolean = ::defaultIsScreenInteractive,
+    private val probeTunnel: suspend (ProxyInstance) -> Boolean = ::defaultProbeTunnel,
+    private val elapsedRealtimeMs: () -> Long = { SystemClock.elapsedRealtime() },
+    private val wakeSettleMs: Long = WAKE_SETTLE_MS,
+    private val postResetVerifyMs: Long = POST_RESET_VERIFY_MS,
 ) {
 
     enum class RecoveryAction {
@@ -92,6 +108,26 @@ class TunnelHealthMonitor(
             return healthyIntervalMs(screenInteractive)
         }
 
+        /** Offline guard: clears transient failures without burning [reconnectBudget]. */
+        fun onNetworkUnavailable(screenInteractive: Boolean = true): Long {
+            consecutiveFailures = 0
+            softResetAttemptedSinceLastSuccess = false
+            return healthyIntervalMs(screenInteractive)
+        }
+
+        /** Called when a quick verification probe after [RecoveryAction.RESET_NETWORK] still fails. */
+        fun onPostResetVerifyFailed(nowMs: Long, screenInteractive: Boolean = true): RecoveryDecision {
+            return if (reconnectBudget.tryAcquire(nowMs, maxFullReconnectsPerWindow, circuitWindowMs)) {
+                softResetAttemptedSinceLastSuccess = false
+                RecoveryDecision(RecoveryAction.FULL_RECONNECT, healthyIntervalMs(screenInteractive))
+            } else {
+                recoveryCount++
+                val shift = (recoveryCount - 1).coerceAtMost(4)
+                val nextDelay = (healthyIntervalMs(screenInteractive) shl shift).coerceAtMost(maxIntervalMs)
+                RecoveryDecision(RecoveryAction.NONE, nextDelay)
+            }
+        }
+
         /** Backwards-compatible helper preserved for existing tests. */
         fun onProbeFailure(): Pair<Boolean, Long> {
             val d = onProbeFailureDecision(nowMs = System.currentTimeMillis(), screenInteractive = true)
@@ -139,7 +175,10 @@ class TunnelHealthMonitor(
         const val MIN_BACKGROUND_INTERVAL_MS = 180_000L
         const val MAX_BACKGROUND_INTERVAL_MS = 300_000L
         const val MAX_INTERVAL_MS = 15 * 60 * 1000L
-        const val CONFIRM_RETRY_MS = 10_000L
+        const val CONFIRM_RETRY_MS = 4_000L
+        const val WAKE_SETTLE_MS = 1_500L
+        const val POST_RESET_VERIFY_MS = 4_000L
+        const val PROBE_TIMEOUT_CAP_MS = 6_000
         const val FAILURE_THRESHOLD = 2
         const val MAX_FULL_RECONNECTS_PER_WINDOW = 3
         const val CIRCUIT_WINDOW_MS = 15 * 60 * 1000L
@@ -150,6 +189,33 @@ class TunnelHealthMonitor(
         fun isEnabled(): Boolean = DataStore.tunnelHealthMonitor
 
         fun intervalSeconds(): Int = DataStore.tunnelHealthInterval.coerceIn(MIN_INTERVAL_SEC, 600)
+
+        private fun defaultHasUnderlyingNetwork(): Boolean {
+            val net = SagerNet.underlyingNetwork ?: return false
+            return try {
+                val caps = SagerNet.connectivity.getNetworkCapabilities(net) ?: return false
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            } catch (_: SecurityException) {
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        private fun defaultIsScreenInteractive(): Boolean =
+            runCatching { SagerNet.power.isInteractive }.getOrDefault(true)
+
+        private suspend fun defaultProbeTunnel(proxy: ProxyInstance): Boolean = runCatching {
+            val latency = urlTestCurrent(
+                proxy.box,
+                proxy.core,
+                DataStore.testUrl,
+                DataStore.urlTestTimeoutMs.coerceAtMost(PROBE_TIMEOUT_CAP_MS),
+                StoredProfiles().exitsThroughVpn(proxy.profile.id),
+                DataStore.urlTestCheckStall,
+            )
+            latency > 0
+        }.getOrDefault(false)
     }
 
     private val ownsScope = externalScope == null
@@ -170,37 +236,44 @@ class TunnelHealthMonitor(
         job = scope.launch {
             var nextDelay = baseMs
             while (isActive) {
-                withTimeoutOrNull(nextDelay) {
+                val wokenBySignal = withTimeoutOrNull(nextDelay) {
                     wakeSignal.receive()
+                } != null
+                if (wokenBySignal && wakeSettleMs > 0L) {
+                    delay(wakeSettleMs)
+                    while (wakeSignal.tryReceive().isSuccess) {
+                        // Drain extra coalesced wake signals fired during settle window.
+                    }
                 }
                 if (!isActive || !isEnabled()) break
                 if (data.state != BaseService.State.Connected) {
                     nextDelay = baseMs
                     continue
                 }
-                val interactive = runCatching { SagerNet.power.isInteractive }.getOrDefault(true)
+                val interactive = isScreenInteractive()
+                if (!hasUnderlyingNetwork()) {
+                    nextDelay = policy.onNetworkUnavailable(screenInteractive = interactive)
+                    continue
+                }
                 val proxy = data.proxy ?: continue
                 if (!proxy.isInitialized()) continue
+                val box = proxy.boxOrNull ?: continue
+                if (data.idlePaused(box)) {
+                    nextDelay = policy.healthyIntervalMs(screenInteractive = false)
+                    continue
+                }
 
-                val ok = runCatching {
-                    val latency = urlTestCurrent(
-                        proxy.box,
-                        proxy.core,
-                        DataStore.testUrl,
-                        DataStore.urlTestTimeoutMs.coerceAtMost(8_000),
-                        StoredProfiles().exitsThroughVpn(proxy.profile.id),
-                        DataStore.urlTestCheckStall,
-                    )
-                    latency > 0
-                }.getOrDefault(false)
+                val ok = probeTunnel(proxy)
 
                 // A stopped or replaced instance must never request recovery for its successor.
                 if (!isActive || data.proxy !== proxy || data.state != BaseService.State.Connected) break
                 if (ok) {
                     nextDelay = policy.onProbeSuccess(screenInteractive = interactive)
+                } else if (!hasUnderlyingNetwork()) {
+                    nextDelay = policy.onNetworkUnavailable(screenInteractive = interactive)
                 } else {
                     val decision = policy.onProbeFailureDecision(
-                        nowMs = SystemClock.elapsedRealtime(),
+                        nowMs = elapsedRealtimeMs(),
                         screenInteractive = interactive,
                     )
                     nextDelay = decision.nextDelayMs
@@ -210,6 +283,39 @@ class TunnelHealthMonitor(
                             Logs.w("TunnelHealthMonitor: consecutive probes failed (interactive=$interactive); resetting upstream connections")
                             runCatching { proxy.boxOrNull?.resetNetwork() }
                                 .onFailure { Logs.w("TunnelHealthMonitor resetNetwork failed", it) }
+                            if (interactive && postResetVerifyMs >= 0L) {
+                                if (postResetVerifyMs > 0L) delay(postResetVerifyMs)
+                                if (!isActive || data.proxy !== proxy || data.state != BaseService.State.Connected) break
+                                if (data.idlePaused(box)) {
+                                    nextDelay = policy.healthyIntervalMs(screenInteractive = false)
+                                    continue
+                                }
+                                if (!hasUnderlyingNetwork()) {
+                                    nextDelay = policy.onNetworkUnavailable(screenInteractive = isScreenInteractive())
+                                    continue
+                                }
+                                val recovered = probeTunnel(proxy)
+                                if (!isActive || data.proxy !== proxy || data.state != BaseService.State.Connected) break
+                                val currentInteractive = isScreenInteractive()
+                                if (recovered) {
+                                    Logs.i("TunnelHealthMonitor: soft reset restored tunnel")
+                                    nextDelay = policy.onProbeSuccess(screenInteractive = currentInteractive)
+                                } else if (!hasUnderlyingNetwork()) {
+                                    nextDelay = policy.onNetworkUnavailable(screenInteractive = currentInteractive)
+                                } else {
+                                    val postDecision = policy.onPostResetVerifyFailed(
+                                        nowMs = elapsedRealtimeMs(),
+                                        screenInteractive = currentInteractive,
+                                    )
+                                    nextDelay = postDecision.nextDelayMs
+                                    if (postDecision.action == RecoveryAction.FULL_RECONNECT) {
+                                        Logs.w("TunnelHealthMonitor: soft reset did not restore tunnel; requesting bounded full reconnect")
+                                        runCatching { onFullReconnect() }
+                                            .onFailure { Logs.w("TunnelHealthMonitor full reconnect failed", it) }
+                                        break
+                                    }
+                                }
+                            }
                         }
                         RecoveryAction.FULL_RECONNECT -> {
                             Logs.w("TunnelHealthMonitor: soft reset did not restore tunnel; requesting bounded full reconnect")

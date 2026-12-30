@@ -142,41 +142,27 @@ class NativeInterface : PlatformInterface {
         }
     }
 
-    private class IfaceReportState {
-        var name: String? = null
-        var index: Int = Int.MIN_VALUE
-        var network: Network? = null
-        var isExpensive: Boolean = false
-        var link: Any? = null
-
-        // Survives clearInterface: the first network after a loss is a switch too, only the very first report is not.
-        var reported = false
-    }
-
     private val ifaceReportStates = Collections.synchronizedMap(
-        WeakHashMap<InterfaceUpdateListener, IfaceReportState>()
+        WeakHashMap<InterfaceUpdateListener, NetworkChangePolicy.InterfaceTracker>()
     )
 
-    @Volatile
-    private var lastResetNetwork: Network? = null
+    private val resetDeduplicator = NetworkChangePolicy.ResetDeduplicator()
 
-    private fun reportState(listener: InterfaceUpdateListener): IfaceReportState =
+    private fun reportState(listener: InterfaceUpdateListener): NetworkChangePolicy.InterfaceTracker =
         synchronized(ifaceReportStates) {
-            ifaceReportStates.getOrPut(listener) { IfaceReportState() }
+            ifaceReportStates.getOrPut(listener) { NetworkChangePolicy.InterfaceTracker() }
         }
 
-    private fun clearInterface(listener: InterfaceUpdateListener, state: IfaceReportState) {
-        state.name = null
-        state.index = Int.MIN_VALUE
-        state.network = null
-        state.isExpensive = false
+    private fun clearInterface(listener: InterfaceUpdateListener, tracker: NetworkChangePolicy.InterfaceTracker) {
+        tracker.clear()
+        resetDeduplicator.onNetworkLost()
         listener.updateDefaultInterface("", -1, false, false)
     }
 
     private fun checkDefaultInterfaceUpdate(listener: InterfaceUpdateListener, network: Network?) {
-        val state = reportState(listener)
+        val tracker = reportState(listener)
         if (network == null) {
-            clearInterface(listener, state)
+            clearInterface(listener, tracker)
             return
         }
         // LinkProperties / NetworkInterface may lag behind the callback briefly; cap total wait to avoid stalling.
@@ -187,8 +173,12 @@ class NativeInterface : PlatformInterface {
                 Thread.sleep(30L * (attempt + 1))
                 return@repeat
             }
+            val ifaceName = linkProperties.interfaceName ?: run {
+                Thread.sleep(30L * (attempt + 1))
+                return@repeat
+            }
             val interfaceIndex = try {
-                NetworkInterface.getByName(linkProperties.interfaceName)?.index ?: run {
+                NetworkInterface.getByName(ifaceName)?.index ?: run {
                     Thread.sleep(30L * (attempt + 1))
                     return@repeat
                 }
@@ -201,35 +191,39 @@ class NativeInterface : PlatformInterface {
                 it.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
                     !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
             } ?: false
-            val sameInterface = state.name == linkProperties.interfaceName && state.index == interfaceIndex &&
-                state.network == network
-            // As text: a LinkAddress also compares its lifetimes, which every router advertisement renews.
-            val link = linkProperties.dnsServers to linkProperties.linkAddresses.map { it.toString() }
-            // Capability-change storms repeat the same interface; skip them without a JNI round trip. A change of metering,
-            // DNS servers or addresses alone is still reported so the core re-reads its interfaces, but is no switch.
-            if (sameInterface && state.isExpensive == isExpensive && state.link == link) return
-            val changed = !sameInterface && state.reported
-            state.reported = true
-            state.name = linkProperties.interfaceName
-            state.index = interfaceIndex
-            state.network = network
-            state.isExpensive = isExpensive
-            state.link = link
-            listener.updateDefaultInterface(linkProperties.interfaceName, interfaceIndex, isExpensive, false)
-            if (changed) onDefaultInterfaceChanged(network)
+            val snapshot = NetworkChangePolicy.Snapshot(
+                interfaceName = ifaceName,
+                interfaceIndex = interfaceIndex,
+                networkHandle = network.networkHandle,
+                isExpensive = isExpensive,
+                dnsServers = linkProperties.dnsServers.mapNotNull { it.hostAddress }.sorted(),
+                addresses = linkProperties.linkAddresses.map { it.toString() }.toSet(),
+            )
+            if (SagerNet.underlyingNetwork != network) {
+                SagerNet.underlyingNetwork = network
+                DataStore.vpnService?.updateUnderlyingNetwork()
+            }
+            val eval = tracker.evaluate(snapshot)
+            if (!eval.shouldNotifyCore) return
+            listener.updateDefaultInterface(snapshot.interfaceName, snapshot.interfaceIndex, snapshot.isExpensive, false)
+            if (eval.shouldResetConnections && eval.resetKey != null) {
+                onDefaultInterfaceChanged(eval.resetKey)
+            }
             return
         }
         Logs.w("checkDefaultInterfaceUpdate exhausted retries for $network")
-        clearInterface(listener, state)
+        clearInterface(listener, tracker)
     }
 
     // Every box in this process has its own listener, so the user's "reset on network change"
-    // switch is applied once per new network to the running VPN instance only.
-    private fun onDefaultInterfaceChanged(network: Network) {
-        if (!DataStore.networkChangeResetConnections) return
-        if (lastResetNetwork == network) return
-        lastResetNetwork = network
-        DataStore.baseService?.data?.proxy?.boxOrNull?.resetNetwork()
+    // switch is applied once per new network/IP snapshot to the running VPN instance only.
+    private fun onDefaultInterfaceChanged(resetKey: NetworkChangePolicy.ResetKey) {
+        if (!resetDeduplicator.shouldApplyReset(resetKey)) return
+        val proxy = DataStore.baseService?.data?.proxy ?: return
+        if (DataStore.networkChangeResetConnections) {
+            proxy.boxOrNull?.resetNetwork()
+        }
+        proxy.triggerHealthCheck()
     }
 
     override fun getInterfaces(): NetworkInterfaceIterator {

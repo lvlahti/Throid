@@ -77,9 +77,30 @@ class BaseService {
 
         // Pause and wake are JNI calls into the core: run them in order and off the main thread.
         private val idleLock = Mutex()
+        internal val powerWakePolicy = PowerWakePolicy()
 
         @Volatile
         private var pausedBox: Instance? = null
+
+        @Volatile
+        internal var latestDefaultNetwork: android.net.Network? = null
+
+        @Volatile
+        internal var appliedUnderlyingNetwork: android.net.Network? = null
+
+        @Volatile
+        internal var hadNetworkLoss: Boolean = false
+
+        internal val underlyingNetworkRetryJob = java.util.concurrent.atomic.AtomicReference<Job?>(null)
+
+        internal fun resetRuntimeTracking() {
+            underlyingNetworkRetryJob.getAndSet(null)?.cancel()
+            latestDefaultNetwork = null
+            appliedUnderlyingNetwork = null
+            hadNetworkLoss = false
+            pausedBox = null
+            powerWakePolicy.reset()
+        }
 
         /** [box] is paused for device idle. */
         fun idlePaused(box: Instance): Boolean = pausedBox === box
@@ -110,6 +131,8 @@ class BaseService {
                     networkWatch.recheck()
                 }
                 PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> afterStart { applyIdleMode() }
+                Intent.ACTION_SCREEN_OFF -> afterStart { onScreenOff() }
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> afterStart { onScreenInteractive() }
 
                 Action.RESET_UPSTREAM_CONNECTIONS -> afterStart {
                     runOnDefaultDispatcher {
@@ -119,6 +142,13 @@ class BaseService {
                             Toast.makeText(ctx, R.string.reset_upstream_connections_done, Toast.LENGTH_SHORT)
                                 .show()
                         }
+                    }
+                }
+                else -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        intent.action == PowerManager.ACTION_DEVICE_LIGHT_IDLE_MODE_CHANGED
+                    ) {
+                        afterStart { applyLightIdleMode() }
                     }
                 }
             }
@@ -189,23 +219,71 @@ class BaseService {
             TileService.requestSync(service as Context)
         }
 
+        private fun isLightIdleNow(): Boolean =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                runCatching { SagerNet.power.isDeviceLightIdleMode }.getOrDefault(false)
+
+        private fun executeWakeActions(box: Instance, actions: PowerWakePolicy.WakeActions) {
+            if (actions.pauseBox) {
+                box.pause()
+                pausedBox = box
+            }
+            if (actions.wakeBox) {
+                pausedBox = null
+                box.wake()
+            }
+            if (actions.resetNetwork) {
+                box.resetNetwork()
+            }
+            if (actions.triggerHealthCheck) {
+                proxy?.triggerHealthCheck()
+            }
+        }
+
         /** Reads the idle mode when the job runs, so the last of several quick events always wins. */
         private fun applyIdleMode() = runOnDefaultDispatcher {
             idleLock.withLock {
                 val box = proxy?.boxOrNull ?: return@withLock
-                if (SagerNet.power.isDeviceIdleMode) {
-                    if (pausedBox !== box) {
-                        box.pause()
-                        pausedBox = box
-                    }
-                } else if (pausedBox === box) {
-                    pausedBox = null
-                    box.wake()
-                    if (DataStore.wakeResetConnections) {
-                        box.resetNetwork()
-                    }
-                    proxy?.triggerHealthCheck()
-                }
+                val actions = powerWakePolicy.onDeepIdleChanged(
+                    isDeviceIdle = SagerNet.power.isDeviceIdleMode,
+                    boxCurrentlyPaused = pausedBox === box,
+                    wakeResetConnections = DataStore.wakeResetConnections,
+                    nowMs = SystemClock.elapsedRealtime(),
+                )
+                executeWakeActions(box, actions)
+            }
+        }
+
+        private fun applyLightIdleMode() = runOnDefaultDispatcher {
+            idleLock.withLock {
+                val box = proxy?.boxOrNull ?: return@withLock
+                val actions = powerWakePolicy.onLightIdleChanged(
+                    isLightIdle = isLightIdleNow(),
+                    isInteractive = runCatching { SagerNet.power.isInteractive }.getOrDefault(true),
+                    wakeResetConnections = DataStore.wakeResetConnections,
+                    nowMs = SystemClock.elapsedRealtime(),
+                )
+                executeWakeActions(box, actions)
+            }
+        }
+
+        private fun onScreenOff() = runOnDefaultDispatcher {
+            idleLock.withLock {
+                powerWakePolicy.onScreenOff(SystemClock.elapsedRealtime())
+            }
+        }
+
+        private fun onScreenInteractive() = runOnDefaultDispatcher {
+            idleLock.withLock {
+                val box = proxy?.boxOrNull ?: return@withLock
+                val actions = powerWakePolicy.onScreenInteractive(
+                    isDeviceIdle = SagerNet.power.isDeviceIdleMode,
+                    isLightIdle = isLightIdleNow(),
+                    boxCurrentlyPaused = pausedBox === box,
+                    wakeResetConnections = DataStore.wakeResetConnections,
+                    nowMs = SystemClock.elapsedRealtime(),
+                )
+                executeWakeActions(box, actions)
             }
         }
 
@@ -431,6 +509,7 @@ class BaseService {
             stopStep("Wi-Fi monitor") { data.wifiMonitor?.stop() }
             data.wifiMonitor = null
             stopStep("core") { data.proxy?.let { withContext(coreDispatcher) { it.close() } } }
+            stopStep("runtime tracking") { data.resetRuntimeTracking() }
             stopStep("network listener") { DefaultNetworkListener.stop(this) }
         }
 
@@ -628,12 +707,66 @@ class BaseService {
         }
 
         suspend fun preInit() {
-            // Tracks the underlying network for VpnService.setUnderlyingNetworks only; the
-            // "reset on network change" switch is applied by NativeInterface's monitor callback.
+            fun applyUnderlyingNetwork(net: android.net.Network) {
+                val triggerRecoveryCheck: Boolean
+                synchronized(data) {
+                    if (data.latestDefaultNetwork != net) return
+                    val changed = data.appliedUnderlyingNetwork != net || SagerNet.underlyingNetwork != net
+                    val recoveredFromLoss = data.hadNetworkLoss
+                    if (changed) {
+                        data.appliedUnderlyingNetwork = net
+                        SagerNet.underlyingNetwork = net
+                        DataStore.vpnService?.updateUnderlyingNetwork()
+                    }
+                    if (recoveredFromLoss) {
+                        data.hadNetworkLoss = false
+                        triggerRecoveryCheck = data.state == State.Connected
+                    } else {
+                        triggerRecoveryCheck = false
+                    }
+                }
+                if (triggerRecoveryCheck) {
+                    data.proxy?.triggerHealthCheck()
+                }
+            }
+
+            // Tracks the underlying network for VpnService.setUnderlyingNetworks; retries briefly when
+            // LinkProperties lags behind onAvailable during Wi-Fi <-> cellular transitions.
             DefaultNetworkListener.start(this) { network ->
-                if (network != null && SagerNet.connectivity.getLinkProperties(network) == null) return@start
-                SagerNet.underlyingNetwork = network
-                DataStore.vpnService?.updateUnderlyingNetwork()
+                if (network == null) {
+                    data.underlyingNetworkRetryJob.getAndSet(null)?.cancel()
+                    synchronized(data) {
+                        data.latestDefaultNetwork = null
+                        data.hadNetworkLoss = true
+                        data.appliedUnderlyingNetwork = null
+                        SagerNet.underlyingNetwork = null
+                        DataStore.vpnService?.updateUnderlyingNetwork()
+                    }
+                    return@start
+                }
+                synchronized(data) {
+                    data.latestDefaultNetwork = network
+                }
+                if (SagerNet.connectivity.getLinkProperties(network) != null) {
+                    data.underlyingNetworkRetryJob.getAndSet(null)?.cancel()
+                    applyUnderlyingNetwork(network)
+                    return@start
+                }
+                if (SagerNet.connectivity.getNetworkCapabilities(network) == null) return@start
+                val retryJob = runOnDefaultDispatcher {
+                    for (attempt in 0 until 8) {
+                        delay(40L * (attempt + 1))
+                        if (!isActive || data.latestDefaultNetwork != network) return@runOnDefaultDispatcher
+                        if (SagerNet.connectivity.getLinkProperties(network) != null) {
+                            applyUnderlyingNetwork(network)
+                            return@runOnDefaultDispatcher
+                        }
+                        if (SagerNet.connectivity.getNetworkCapabilities(network) == null) {
+                            return@runOnDefaultDispatcher
+                        }
+                    }
+                }
+                data.underlyingNetworkRetryJob.getAndSet(retryJob)?.cancel()
             }
         }
 
@@ -790,6 +923,12 @@ class BaseService {
                 addAction(Intent.ACTION_SHUTDOWN)
                 addAction(Action.CLOSE)
                 addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    addAction(PowerManager.ACTION_DEVICE_LIGHT_IDLE_MODE_CHANGED)
+                }
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
                 addAction(Action.RESET_UPSTREAM_CONNECTIONS)
                 addAction(Action.SWITCH_NEXT)
                 addAction(Action.SWITCH_PREVIOUS)

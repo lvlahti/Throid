@@ -2,6 +2,14 @@
 
 All notable changes to **Throid** are documented in this file.
 
+## [1.2.4] - 2026-12-30
+
+### Fixed — Half-Dead / Zombie VPN Tunnel Recovery
+- **Reliable `underlyingNetwork` handoff (`BaseService.preInit()`):** Stopped silently dropping `DefaultNetworkListener` updates when `ConnectivityManager.getLinkProperties(network)` is briefly `null` during Wi-Fi ↔ cellular switches. Added off-thread bounded retry (8 attempts, cancelled atomically on newer events or loss), deduplicated `SagerNet.underlyingNetwork` (`@Volatile`) updates, immediate `VpnService.updateUnderlyingNetwork()` sync, and a health check trigger strictly when recovering from actual network loss while connected.
+- **IP-change reset & loss-aware deduplication (`NativeInterface` + `NetworkChangePolicy`):** Added pure Kotlin `NetworkChangePolicy` so DHCP/CGNAT/roaming IP replacements (or addressless interfaces acquiring an IP) trigger `box.resetNetwork()` and a health check even on the same `Network`/interface, while adding an IPv6 privacy address alongside existing addresses updates the core without killing active sockets. Cleared the reset deduplication key on network loss so regaining the exact same `Network` handle resets stale sockets cleanly.
+- **Light Doze & screen-wake recovery (`BaseService` + `PowerWakePolicy`):** Added pure Kotlin `PowerWakePolicy` and registered `ACTION_DEVICE_LIGHT_IDLE_MODE_CHANGED` (API 33+), `ACTION_SCREEN_OFF`, `ACTION_SCREEN_ON`, and `ACTION_USER_PRESENT`. Rescues boxes left paused if Deep Doze exit broadcasts are delayed on OEM ROMs (MIUI/HyperOS), defers Light Doze reset past screen-off maintenance windows until the user wakes the screen, and probes without blind resets after ≥15s screen sleep (with cooldown coalescing).
+- **Offline-aware, default-on `TunnelHealthMonitor`:** Defaulted `renown_tunnel_health_monitor` to `true` in `SettingsRegistry`, lowered `CONFIRM_RETRY_MS` to 4s and probe timeout cap to 6s, skipped probes while offline (`hasUnderlyingNetwork() == false`) or Deep-Doze-paused without burning `ReconnectBudget`, and added a fast 4s interactive post-reset verification probe that escalates dead tunnels directly to a bounded full reconnect.
+
 ## [1.2.3] - 2026-12-30
 
 ### Fixed — Converted Settings & Desktop-to-Android Controls Audit

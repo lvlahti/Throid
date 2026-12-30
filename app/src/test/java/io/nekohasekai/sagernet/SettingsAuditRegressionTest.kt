@@ -16,7 +16,7 @@ class SettingsAuditRegressionTest {
         assertSame(SettingsRegistry.TUNNEL_HEALTH_INTERVAL, SettingsRegistry.find("renown_tunnel_health_interval"))
         assertSame(SettingsRegistry.BYPASS_IRAN_APPS, SettingsRegistry.find("bypass_iran_apps"))
 
-        assertEquals(false, SettingsRegistry.TUNNEL_HEALTH_MONITOR.default)
+        assertEquals(true, SettingsRegistry.TUNNEL_HEALTH_MONITOR.default)
         assertEquals(SettingsRegistry.Scope.Phone, SettingsRegistry.TUNNEL_HEALTH_MONITOR.scope)
         assertTrue(SettingsRegistry.TUNNEL_HEALTH_MONITOR.reload)
 

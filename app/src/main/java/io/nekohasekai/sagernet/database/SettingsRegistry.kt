@@ -490,7 +490,7 @@ object SettingsRegistry {
     @JvmField val ALLOW_BYPASS = bool("allowBypass", false, Phone, reload = true)
     @JvmField val WAKE_RESET_CONNECTIONS = bool("wakeResetConnections", true, Phone)
     @JvmField val NETWORK_CHANGE_RESET_CONNECTIONS = bool("networkChangeResetConnections", true, Phone)
-    @JvmField val TUNNEL_HEALTH_MONITOR = bool("renown_tunnel_health_monitor", false, Phone, reload = true)
+    @JvmField val TUNNEL_HEALTH_MONITOR = bool("renown_tunnel_health_monitor", true, Phone, reload = true)
     @JvmField val TUNNEL_HEALTH_INTERVAL = int("renown_tunnel_health_interval", 60, Phone, reload = true) { it in 30..600 }
 
     /** Actions by network (NetworkActions): the list, and what the service remembers of it (NetworkActions.Memory). */

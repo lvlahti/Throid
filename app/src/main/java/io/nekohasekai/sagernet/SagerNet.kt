@@ -329,6 +329,7 @@ class SagerNet : Application(),
         fun networkActionsChanged() =
             application.sendBroadcast(Intent(Action.NETWORK_ACTIONS_CHANGED).setPackage(application.packageName))
 
+        @Volatile
         var underlyingNetwork: Network? = null
 
         var appVersionNameForDisplay = {
