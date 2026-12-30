@@ -1070,22 +1070,25 @@ class ConfigGenerator @JvmOverloads constructor(
             // Not fc00::/18: the Tun's fc00::/7 private-range bypass would route fake addresses outside it.
             if (!settings.fakeIpDisableIpv6) fakeServer["inet6_range"] = "2001:db8::/32"
             servers.add(fakeServer)
-            rules.add(jsonObjectOf("query_type" to JsonArray.of("A", "AAAA"), "action" to "route", "server" to Tags.DNS_FAKE))
         }
 
-        // Below the fakeip rule, which keeps answering A / AAAA for these sites as on the desktop (R6 §3.5).
         val pre = state.prerequisites
         // A test box builds no dns-remote server at all, so its fall-through goes out direct.
         // Strict tunnel DNS is meant to take every query, so "auto" never moves the rest away from it.
         val useDirectFinalDns = state.forTest || settings.dnsFinalOut == Tags.DIRECT ||
             (settings.dnsFinalOut == RouteDns.FINAL_AUTO && pre.dnsAutoDirect && state.vpnStrictTag.isEmpty())
-        // Rule order, so the first route rule to name a site picks its DNS too. The final server answers the last ones anyway.
+        // Rule order, so the first route rule to name a site picks its DNS too.
+        // Direct entries precede any FakeIP rule so bypassed domains (e.g. Bypass Iran / LAN) receive real IPs.
         for (entry in pre.dnsSites.dropLastWhile { it.direct == useDirectFinalDns }) {
             if (state.forTest && !entry.direct) continue
             appendDnsRoutingRules(
                 rules, entry.selectors, if (entry.direct) Tags.DNS_DIRECT else remoteDnsTag,
                 if (entry.direct) buildContext.directDnsDisableIpv6 else settings.remoteDnsDisableIpv6, race, entry.conditions,
+                fakeIp = settings.fakeIp && !entry.direct,
             )
+        }
+        if (settings.fakeIp && !useDirectFinalDns) {
+            rules.add(jsonObjectOf("query_type" to JsonArray.of("A", "AAAA"), "action" to "route", "server" to Tags.DNS_FAKE))
         }
         appendDnsRoute(
             rules, JsonObject(),
@@ -1142,7 +1145,7 @@ class ConfigGenerator @JvmOverloads constructor(
     }
 
     // The desktop never stores a malformed duration (dialog_manage_routes.cpp:230-237) and the core rejects one.
-    private fun validDuration(text: String): String = QtStrings.trimmed(text).takeIf { isValidDuration(it) } ?: ""
+    private fun validDuration(text: String): String = QtStrings.trimmed(text).takeIf { it.isNotEmpty() && isValidDuration(it) } ?: ""
 
     /**
      * appendDnsRoutingRules (:386-399): one rule-set rule and one inline rule that always carries all four keys, both
@@ -1150,27 +1153,47 @@ class ConfigGenerator @JvmOverloads constructor(
      */
     private fun appendDnsRoutingRules(
         rules: JsonArray, selectors: DomainSelectors, server: String, disableIPv6: Boolean, race: DnsRace,
-        conditions: JsonObject = JsonObject(),
+        conditions: JsonObject = JsonObject(), fakeIp: Boolean = false,
     ) {
         // A DNS rule pins the DNS mode a set's metadata implies at start (dns/router.go:229-276): the download of a
         // set that started empty could flip it and be refused before it is cached (rule_set_remote.go:214), so
         // every later start would fail on it again.
         if (selectors.ruleSets.isNotEmpty() && !settings.deferRuleSets) {
+            if (fakeIp) {
+                rules.add(
+                    conditions.copy().merge(
+                        jsonObjectOf(
+                            "rule_set" to selectors.ruleSets,
+                            "query_type" to JsonArray.of("A", "AAAA"),
+                            "action" to "route",
+                            "server" to Tags.DNS_FAKE,
+                        )
+                    )
+                )
+            }
             appendDnsRoute(rules, conditions.copy().merge(jsonObjectOf("rule_set" to selectors.ruleSets)), server, disableIPv6, race)
         }
         if (selectors.hasInlineConditions()) {
-            appendDnsRoute(
-                rules,
-                conditions.copy().merge(
-                    jsonObjectOf(
-                        "domain" to selectors.domains,
-                        "domain_suffix" to selectors.suffixes,
-                        "domain_keyword" to selectors.keywords,
-                        "domain_regex" to selectors.regexes,
-                    )
-                ),
-                server, disableIPv6, race,
+            val inlineCond = conditions.copy().merge(
+                jsonObjectOf(
+                    "domain" to selectors.domains,
+                    "domain_suffix" to selectors.suffixes,
+                    "domain_keyword" to selectors.keywords,
+                    "domain_regex" to selectors.regexes,
+                )
             )
+            if (fakeIp) {
+                rules.add(
+                    inlineCond.copy().merge(
+                        jsonObjectOf(
+                            "query_type" to JsonArray.of("A", "AAAA"),
+                            "action" to "route",
+                            "server" to Tags.DNS_FAKE,
+                        )
+                    )
+                )
+            }
+            appendDnsRoute(rules, inlineCond, server, disableIPv6, race)
         }
     }
 
@@ -1360,12 +1383,15 @@ class ConfigGenerator @JvmOverloads constructor(
         append(jsonObjectOf("action" to "sniff"), RouteRuleOriginKind.SNIFF)
         if (settings.resolveDomainStrategy.isNotEmpty()) {
             append(
-                jsonObjectOf("inbound" to JsonArray.of(Tags.MIXED_IN, Tags.TUN_IN), "action" to "resolve", "strategy" to settings.resolveDomainStrategy),
+                jsonObjectOf("inbound" to JsonArray.of(Tags.MIXED_IN, captureInbound), "action" to "resolve", "strategy" to settings.resolveDomainStrategy),
                 RouteRuleOriginKind.RESOLVE,
             )
         }
         append(jsonObjectOf("protocol" to "dns", "action" to "hijack-dns"), RouteRuleOriginKind.DNS_HIJACK)
-        if (!state.forTest) append(jsonObjectOf("inbound" to Tags.DNS_IN, "action" to "reject"), RouteRuleOriginKind.DNS_INBOUND_REJECT)
+        if (!state.forTest) {
+            append(jsonObjectOf("inbound" to Tags.DNS_IN, "action" to "reject"), RouteRuleOriginKind.DNS_INBOUND_REJECT)
+            excludedAppsRule()?.let { append(it, RouteRuleOriginKind.EXCLUDED_APPS) }
+        }
 
         var addedAdblock = false
         for ((idx, entry) in executable.rules.withIndex()) {

@@ -216,3 +216,20 @@ This document records every upstream bug, security vulnerability, and reliabilit
 - **Color picker dialog:** Wrapped swatch grid in `ScrollView`, replaced white-only outline with contrast-aware outlining on dark/light surfaces, and highlighted the active theme swatch.
 - **Localization, RTL, & charts:** Replaced hardcoded `← Servers`, `Route: Default ▾`, Settings sub-tabs, monitoring panel labels, and row drawer `Ping` with localized resources (en/fa/ru/zh-rCN) and RTL-mirrored `ic_desktop_back_14`; updated portrait menu button sizing, landscape/tablet ellipsis, status bar `/s` units, Live Graphs Tools menu entry, and dynamic chart legend placement.
 - **Regression tests:** Added `ThemePolarityTest` (JVM).
+
+---
+
+## 21. Bypass Iran, Banking App VPN Detection, FakeDNS & Routing Audit — v1.2.2
+
+- **Root Cause (Banking apps showing «وی‌پی‌ان‌تون رو خاموش کنید»):** Even when `Bypass Iran` (`geoip-ir`, `geosite-ir`) routed domestic traffic `direct` inside sing-box TUN, Android still exposed `NetworkCapabilities.TRANSPORT_VPN` on `tun0` to apps not excluded via `VpnService.Builder.addDisallowedApplication` (`tun.exclude_package`). Iranian banking and payment apps check `TRANSPORT_VPN` locally before opening any connection.
+- **Additional Bugs Found:**
+  1. `OfficialRoutePresets.ID_BYPASS_IRAN` omitted upstream `Bypass_Iran.json` LAN hostname rules (`domain_suffix`, `domain_regex`) and lacked an explicit separate `domain_suffix: ["ir"]` direct fallback for unlisted `.ir` domains or deferred rule-set starts.
+  2. `ConfigGenerator.buildDnsSection()` emitted catch-all `query_type: ["A", "AAAA"] -> dns-fake` above `pre.dnsSites`, returning FakeIPs (`198.18.x.x`) for bypassed Iranian and LAN domains when FakeDNS was enabled.
+  3. `ConfigGenerator.buildRawRouteSection()` hardcoded `Tags.TUN_IN` instead of `captureInbound` and omitted `excludedAppsRule()`.
+  4. `RouteTester.buildRuleTestConfig()` omitted `bundledRuleSets = BundledRuleSets.install()`.
+  5. `MainActivity.syncDesktopControls()`, `DesktopMenuController`, and `DesktopMonitoringPanel.refreshRuntime()` read `RouteManager.current()` instead of the selected profile's effective group route (`RouteManager.routeFor(groupId)`), falsely displayed `MODE_ROOT` as Local Proxy, and lacked a snackbar action to clear group route overrides.
+  6. `VpnConsentTest.kt:56` hardcoded `beforeCount = 0` instead of reading `SagerDatabase.proxyDao.getByGroup(group.id).size`.
+  7. `.github/workflows/{ci,release}.yml` and `buildScript/fetch_rulesets.sh` used `curl --retry 3` without `--retry-all-errors` or mirror/`git clone` fallbacks on transient GitHub HTTP 503s.
+- **Implemented Fix:** Added `IranianAppPackages`, `SettingsRegistry.BYPASS_IRAN_APPS` (default `true`, safe `blockExcludedApps = false` when auto-enabled), `SettingsMapper.effectivePerApp()`, `KillSwitch` sync, UI toggles/menu action (`AppManagerActivity`, `DesktopMenuController`, `settings_routing.xml`), separate `.ir` suffix + LAN hostname rules and legacy 3-rule upgrade in `OfficialRoutePresets`, per-entry FakeDNS ordering in `ConfigGenerator`, raw route parity, `RouteTester` bundled rule-sets, effective route & `Root TUN` sync, `VpnConsentTest` fix + Bypass Iran emulator assertions, and 503 retry/fallback hardening.
+- **Regression Tests:** Updated `OfficialRoutePresetsTest` and added `BypassIranAndRoutingAuditTest` (JVM) plus `CoreServiceAndConnectivityTest` emulator assertions for `shaparak.ir`, unlisted `.ir`, and `185.143.233.1`.
+

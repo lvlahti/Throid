@@ -77,6 +77,13 @@ object OfficialRoutePresets {
                         outboundId = OutboundIds.DIRECT,
                         ruleSets = listOf("geoip-ir", "geosite-ir"),
                     ),
+                    RouteRule().apply {
+                        name = "Bypass Iran (.ir domains)"
+                        type = RuleType.CUSTOM.id
+                        domain_suffix = arrayListOf("ir")
+                        action = "route"
+                        outbound_id = OutboundIds.DIRECT
+                    },
                 )
             },
         ),
@@ -257,6 +264,16 @@ object OfficialRoutePresets {
                 existing.rules = spec.rulesBuilder()
                 existing.default_outbound_id = spec.defaultOutboundId
                 RouteManager.save(existing)
+            } else if (
+                spec.id == ID_BYPASS_IRAN &&
+                existing.rules.size == 3 &&
+                existing.rules[1].ip_is_private &&
+                existing.rules[2].rule_set == listOf("geoip-ir", "geosite-ir") &&
+                existing.rules.none { it.domain_suffix.any { s -> s.equals("ir", ignoreCase = true) } }
+            ) {
+                // Upgrade unmodified legacy 3-rule Bypass Iran profiles to add LAN hostnames and explicit .ir fallback.
+                existing.rules = spec.rulesBuilder()
+                RouteManager.save(existing)
             }
             existing
         } else {
@@ -293,6 +310,8 @@ object OfficialRoutePresets {
         name = "Bypass Private LAN"
         type = RuleType.CUSTOM.id
         ip_is_private = true
+        domain_suffix = arrayListOf("lan", "local", "localdomain", "localhost", "home.arpa")
+        domain_regex = arrayListOf("^[a-z][a-z0-9_-]*$")
         action = "route"
         outbound_id = OutboundIds.DIRECT
     }

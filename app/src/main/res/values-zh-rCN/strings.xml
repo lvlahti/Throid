@@ -3550,4 +3550,10 @@
     <string name="desktop_log_clear">清空</string>
     <string name="desktop_full_view">完整视图</string>
     <string name="desktop_ping">延迟测试</string>
+    <string name="bypass_iran_apps">绕过伊朗银行和本地应用</string>
+    <string name="bypass_iran_apps_sum">启用 Bypass Iran 时将伊朗银行、支付及 .ir 应用排除出 Android VPN，避免检测到 VPN</string>
+    <string name="desktop_per_app_bypass">分应用绕过 (Per-App VPN)…</string>
+    <string name="select_iran_apps">选择伊朗及银行应用</string>
+    <string name="select_iran_apps_done">已选择 %d 个伊朗及银行应用绕过 VPN</string>
+    <string name="route_apply_to_group">应用到当前分组</string>
 </resources>

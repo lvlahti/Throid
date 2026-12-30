@@ -122,14 +122,32 @@ jobs:
           set -euo pipefail
           ROUTES="app/src/main/assets/routeprofiles"
           rm -rf "$ROUTES" && mkdir -p "$ROUTES/profile"
-          curl -fsSL --retry 3 -o "$ROUTES/srslist.h" https://raw.githubusercontent.com/throneproj/routeprofiles/rule-set/srslist.h
-          curl -fsSL --retry 3 https://codeload.github.com/throneproj/routeprofiles/tar.gz/refs/heads/profile | tar -xz --strip-components=1 -C "$ROUTES/profile"
+          TMP_ASSETS="$(mktemp -d)"
+          trap 'rm -rf "$TMP_ASSETS"' EXIT
+          if ! curl -fsSL --retry 6 --retry-delay 5 --retry-all-errors -o "$ROUTES/srslist.h" https://raw.githubusercontent.com/throneproj/routeprofiles/rule-set/srslist.h; then
+            echo "Fallback: cloning throneproj/routeprofiles (rule-set)" >&2
+            git clone --depth 1 --branch rule-set https://github.com/throneproj/routeprofiles.git "$TMP_ASSETS/rp-ruleset"
+            cp "$TMP_ASSETS/rp-ruleset/srslist.h" "$ROUTES/srslist.h"
+          fi
+          if ! curl -fsSL --retry 6 --retry-delay 5 --retry-all-errors https://codeload.github.com/throneproj/routeprofiles/tar.gz/refs/heads/profile | tar -xz --strip-components=1 -C "$ROUTES/profile"; then
+            echo "Fallback: cloning throneproj/routeprofiles (profile)" >&2
+            rm -rf "$ROUTES/profile" && mkdir -p "$ROUTES/profile"
+            git clone --depth 1 --branch profile https://github.com/throneproj/routeprofiles.git "$TMP_ASSETS/rp-profile"
+            cp -a "$TMP_ASSETS/rp-profile/." "$ROUTES/profile/"
+            rm -rf "$ROUTES/profile/.git"
+          fi
           bash buildScript/fetch_rulesets.sh app/src/main/assets/rule-sets "$ROUTES/srslist.h"
 
           DASH="app/src/main/assets/sb-dashboard"
           rm -rf "$DASH" && mkdir -p "$DASH"
-          curl -fsSL --retry 3 https://codeload.github.com/SagerNet/sing-box-dashboard/tar.gz/refs/heads/gh-pages | tar -xz --strip-components=1 -C "$DASH"
+          if ! curl -fsSL --retry 6 --retry-delay 5 --retry-all-errors https://codeload.github.com/SagerNet/sing-box-dashboard/tar.gz/refs/heads/gh-pages | tar -xz --strip-components=1 -C "$DASH"; then
+            echo "Fallback: cloning SagerNet/sing-box-dashboard (gh-pages)" >&2
+            rm -rf "$DASH" && mkdir -p "$DASH"
+            git clone --depth 1 --branch gh-pages https://github.com/SagerNet/sing-box-dashboard.git "$TMP_ASSETS/sb-dash"
+            cp -a "$TMP_ASSETS/sb-dash/." "$DASH/"
+          fi
           find "$DASH" -type f -name '.*' -delete
+          rm -rf "$DASH/.git"
           python3 buildScript/dashboard_css.py "$DASH"
 
       - name: Regenerate Throid TV banner

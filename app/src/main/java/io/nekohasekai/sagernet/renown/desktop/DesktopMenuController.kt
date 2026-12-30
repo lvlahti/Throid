@@ -12,12 +12,14 @@ import io.nekohasekai.sagernet.bg.test.TestSpec
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.GroupRepo
 import io.nekohasekai.sagernet.database.RouteManager
+import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.ktx.needReload
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 import io.nekohasekai.sagernet.ktx.runOnMainDispatcher
 import io.nekohasekai.sagernet.outbound.config.ExitThrough
 import io.nekohasekai.sagernet.renown.route.OfficialRoutePresets
 import io.nekohasekai.sagernet.renown.ui.CommandPaletteDialog
+import io.nekohasekai.sagernet.ui.AppManagerActivity
 import io.nekohasekai.sagernet.ui.ConfigurationFragment
 import io.nekohasekai.sagernet.ui.GroupSettingsActivity
 import io.nekohasekai.sagernet.ui.MainActivity
@@ -210,7 +212,8 @@ class DesktopMenuController(
     fun showRoutingMenu(anchor: View) {
         val popup = PopupMenu(activity, anchor)
         val m = popup.menu
-        val activeRoute = RouteManager.current()
+        val selectedProfile = SagerDatabase.proxyDao.getById(DataStore.selectedProxy)
+        val activeRoute = selectedProfile?.let { RouteManager.routeFor(it.groupId) } ?: RouteManager.current()
         val allRoutes = RouteManager.all()
 
         m.add(0, 401, 0, R.string.desktop_settings_routing)
@@ -241,6 +244,10 @@ class DesktopMenuController(
             isCheckable = true
             isChecked = DataStore.adblockEnable
         }
+        val bypassIranAppsItem = m.add(1, 406, 5, R.string.bypass_iran_apps).apply {
+            isCheckable = true
+            isChecked = DataStore.bypassIranApps
+        }
 
         // Choose saved routing profile (matching Throne Desktop's Choose profile list)
         val maxDirect = 5
@@ -260,6 +267,7 @@ class DesktopMenuController(
         }
         m.setGroupCheckable(2, true, true)
 
+        m.add(3, 407, 49, R.string.desktop_per_app_bypass)
         m.add(3, 404, 50, R.string.route_tester)
         m.add(3, 405, 51, R.string.menu_route) // Manage all routing profiles
 
@@ -291,9 +299,21 @@ class DesktopMenuController(
                     needReload()
                     onControlsChanged()
                 }
+                item.itemId == 406 -> {
+                    DataStore.bypassIranApps = !bypassIranAppsItem.isChecked
+                    if (DataStore.serviceState.started && OfficialRoutePresets.isBypassIran(activeRoute)) {
+                        SagerNet.reloadService()
+                    } else if (DataStore.serviceState.canStop) {
+                        needReload()
+                    }
+                    onControlsChanged()
+                }
                 item.itemId in 4200 until (4200 + shownRoutes.size) -> {
                     val chosen = shownRoutes[item.itemId - 4200]
                     switchToRouteProfile(chosen.id, chosen.name)
+                }
+                item.itemId == 407 -> {
+                    activity.startActivity(Intent(activity, AppManagerActivity::class.java))
                 }
                 item.itemId == 404 -> {
                     activity.startActivity(Intent(activity, RouteTesterActivity::class.java))
@@ -309,7 +329,8 @@ class DesktopMenuController(
 
     /** Quick routing preset picker dialog (opened from the route dropdown pill in the main top bar). */
     fun showQuickRoutingPresetPicker() {
-        val active = RouteManager.current()
+        val selectedProfile = SagerDatabase.proxyDao.getById(DataStore.selectedProxy)
+        val active = selectedProfile?.let { RouteManager.routeFor(it.groupId) } ?: RouteManager.current()
         val presets = OfficialRoutePresets.ALL
         val savedCustom = RouteManager.all().filter { p -> presets.none { OfficialRoutePresets.matches(p, it) } }
 
@@ -346,18 +367,24 @@ class DesktopMenuController(
             val kept = RouteQuickSwitch.switchTo(profile.id)
             onMainUi {
                 onControlsChanged()
-                activity.snackbar(RouteQuickSwitch.switchedMessage(activity, profile.name, kept)).show()
+                showSwitchedSnackbar(profile.name, kept)
             }
         }
     }
 
     fun toggleBypassIran() {
         runOnDefaultDispatcher {
-            val profile = OfficialRoutePresets.toggleBypassIran()
+            val selectedProfile = SagerDatabase.proxyDao.getById(DataStore.selectedProxy)
+            val effectiveRoute = selectedProfile?.let { RouteManager.routeFor(it.groupId) } ?: RouteManager.current()
+            val profile = if (OfficialRoutePresets.isBypassIran(effectiveRoute)) {
+                OfficialRoutePresets.activate(OfficialRoutePresets.ID_DEFAULT)
+            } else {
+                OfficialRoutePresets.activate(OfficialRoutePresets.ID_BYPASS_IRAN)
+            }
             val kept = RouteQuickSwitch.switchTo(profile.id)
             onMainUi {
                 onControlsChanged()
-                activity.snackbar(RouteQuickSwitch.switchedMessage(activity, profile.name, kept)).show()
+                showSwitchedSnackbar(profile.name, kept)
             }
         }
     }
@@ -389,9 +416,26 @@ class DesktopMenuController(
             val kept = RouteQuickSwitch.switchTo(routeId)
             onMainUi {
                 onControlsChanged()
-                activity.snackbar(RouteQuickSwitch.switchedMessage(activity, name, kept)).show()
+                showSwitchedSnackbar(name, kept)
             }
         }
+    }
+
+    private fun showSwitchedSnackbar(routeName: CharSequence, keptGroupName: String?) {
+        val sb = activity.snackbar(RouteQuickSwitch.switchedMessage(activity, routeName, keptGroupName))
+        if (keptGroupName != null) {
+            sb.setAction(R.string.route_apply_to_group) {
+                runOnDefaultDispatcher {
+                    val group = RouteManager.groupKeepingRunningRoute()
+                    if (group != null) {
+                        SagerDatabase.groupDao.setRouteId(group.id, -1L)
+                        if (DataStore.serviceState.started) SagerNet.reloadService()
+                        onMainUi { onControlsChanged() }
+                    }
+                }
+            }
+        }
+        sb.show()
     }
 
     // ---- 5. Tools Menu (menuTools) ----

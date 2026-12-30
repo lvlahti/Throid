@@ -98,6 +98,7 @@ object DataStore {
     var bypass by SettingsRegistry.BYPASS_MODE
     var individual by SettingsRegistry.INDIVIDUAL
     var blockExcludedApps by SettingsRegistry.BLOCK_EXCLUDED_APPS
+    var bypassIranApps by SettingsRegistry.BYPASS_IRAN_APPS
     var appendHttpProxy by SettingsRegistry.APPEND_HTTP_PROXY
     var httpProxyBypass by SettingsRegistry.HTTP_PROXY_BYPASS
 

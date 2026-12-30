@@ -35,25 +35,35 @@ class OfficialRoutePresetsTest {
         assertEquals(OutboundIds.PROXY, profile.default_outbound_id)
         assertTrue(profile.is_remote)
         assertTrue(profile.remote_url.endsWith("/Bypass_Iran"))
-        assertEquals(3, profile.rules.size)
+        assertEquals(4, profile.rules.size)
 
         // Rule 1: hijack-dns
         assertEquals("hijack-dns", profile.rules[0].action)
         assertEquals("dns", profile.rules[0].protocol)
 
-        // Rule 2: private LAN direct
+        // Rule 2: private LAN direct (matching upstream Bypass_Iran.json)
         assertEquals("route", profile.rules[1].action)
         assertTrue(profile.rules[1].ip_is_private)
+        assertTrue(profile.rules[1].domain_suffix.containsAll(listOf("lan", "local", "localhost", "home.arpa")))
+        assertTrue(profile.rules[1].domain_regex.isNotEmpty())
         assertEquals(OutboundIds.DIRECT, profile.rules[1].outbound_id)
 
-        // Rule 3: geoip-ir & geosite-ir direct
+        // Rule 3: geoip-ir & geosite-ir direct (kept separate from .ir suffix rule)
         assertEquals("route", profile.rules[2].action)
+        assertEquals("Bypass Iran (geoip-ir, geosite-ir)", profile.rules[2].name)
         assertEquals(OutboundIds.DIRECT, profile.rules[2].outbound_id)
         assertEquals(listOf("geoip-ir", "geosite-ir"), profile.rules[2].rule_set)
+        assertTrue(profile.rules[2].domain_suffix.isEmpty())
 
-        // Verify routedSites extraction for DNS alignment; upstream directIps() holds literal CIDRs only
+        // Rule 4: explicit .ir domain suffix direct fallback
+        assertEquals("route", profile.rules[3].action)
+        assertEquals(OutboundIds.DIRECT, profile.rules[3].outbound_id)
+        assertEquals(listOf("ir"), profile.rules[3].domain_suffix)
+
+        // Verify routedSites extraction for DNS alignment
         val directSites = profile.routedSites().filter { it.direct }.flatMap { it.sites }
         assertTrue(directSites.contains("ruleset:geosite-ir"))
+        assertTrue(directSites.contains("suffix:ir"))
         assertTrue(profile.rules[2].rule_set.contains("geoip-ir"))
         assertTrue(OfficialRoutePresets.isBypassIran(profile))
     }

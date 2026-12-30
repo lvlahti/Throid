@@ -53,7 +53,8 @@ class VpnConsentTest {
             GroupRepo.all().firstOrNull() ?: GroupRepo.add(ProxyGroup(name = "Default"))
         }
         val directProfile = runBlocking {
-            assertEquals(1, importViaCore(profileLink("BeforeConsent"), group.id, beforeCount = 0))
+            val before = SagerDatabase.proxyDao.getByGroup(group.id).size
+            assertEquals(1, importViaCore(profileLink("BeforeConsent"), group.id, beforeCount = before))
             assertSubscriptionImport()
             DataStore.currentRouteId = OfficialRoutePresets.activate(OfficialRoutePresets.ID_DEFAULT).id
             ProfileManager.createProfile(group.id, Direct().apply { name = "CI VPN tunnel" })

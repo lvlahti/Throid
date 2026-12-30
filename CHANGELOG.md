@@ -2,6 +2,17 @@
 
 All notable changes to **Throid** are documented in this file.
 
+## [1.2.2] - 2026-12-30
+
+### Fixed — Bypass Iran, Banking App VPN Detection & Routing Audit
+- **Auto-exclude Iranian banking & domestic apps from Android VPN (`IranianAppPackages`):** Added curated Iranian banking, payment/wallet, telecom, e-gov, and domestic app detection (plus safe `ir.*` and bank SDK prefixes, never excluding browsers, VPNs, or Throid itself). When **Bypass Iran** is active and `bypass_iran_apps` is enabled (default `true`), installed matching apps are passed to `tun.exclude_package` / `VpnService.Builder.addDisallowedApplication` and mirrored in `KillSwitch` so banking apps no longer see `TRANSPORT_VPN` and refuse to open. Auto-bypass sets `blockExcludedApps = false` when user manual per-app mode is off to avoid dropping unidentified sockets on OEM Android 10+ ROMs.
+- **Per-App VPN UI & Settings:** Added `bypass_iran_apps` toggle in Routing Settings and the Desktop Routing menu, a `Per-App VPN Bypass…` shortcut in the Routing menu, and a **Select Iranian & banking apps** action in `AppManagerActivity`.
+- **Hardened `Bypass Iran` preset (`OfficialRoutePresets`):** Matched upstream `Bypass_Iran.json` private LAN `domain_suffix` and `domain_regex` rules, and added a separate explicit `domain_suffix: ["ir"]` direct rule (keeping `Bypass Iran (geoip-ir, geosite-ir)` intact and separate so `geoip-ir` IP-literal matching is unaffected). Unmodified legacy 3-rule saved `Bypass Iran` profiles upgrade automatically on activation.
+- **FakeDNS + Direct DNS ordering (`ConfigGenerator`):** Moved the catch-all FakeIP rule (`A`/`AAAA -> dns-fake`) below direct DNS rules (`geosite-ir`, `.ir`, private LAN) so bypassed Iranian/LAN domains resolve real ISP IPs instead of FakeIPs (`198.18.x.x`), while preserving FakeIP for non-direct rules placed above direct rules.
+- **Raw route parity & `RouteTester`:** Updated `ConfigGenerator.buildRawRouteSection()` to use `captureInbound` (supporting Root TPROXY) and emit `excludedAppsRule()`; updated `RouteTester` to install `BundledRuleSets` so offline route tests use local `geoip-ir`/`geosite-ir` sets.
+- **UI Route & Mode Sync:** Synced `MainActivity`, `DesktopMenuController`, and `DesktopMonitoringPanel` to read the selected profile's effective group route (`RouteManager.routeFor(groupId)`), fixed `MODE_ROOT` displaying as Local Proxy (`Root TUN`), and added a **Use global route** snackbar action when a group keeps its own route override.
+- **CI & Release Reliability:** Fixed `VpnConsentTest` reading stale hardcoded `beforeCount = 0`; added emulator `testRoute` assertions for `shaparak.ir`, unlisted `.ir` domains, and Iranian IP `185.143.233.1`; hardened `fetch_rulesets.sh`, `ci.yml`, and `release.yml` with `--retry 6 --retry-delay 5 --retry-all-errors`, jsDelivr mirror fallback, and `git clone --depth 1` fallbacks for transient GitHub HTTP 503s.
+
 ## [1.2.1] - 2026-12-26
 
 ### Fixed — `:bg` Startup Crash on Connect

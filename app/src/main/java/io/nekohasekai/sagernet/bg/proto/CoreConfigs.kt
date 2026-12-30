@@ -63,7 +63,7 @@ object CoreConfigs {
     ): GeneratedConfig {
         val routing = SettingsMapper.routingInput(route)
         val dns = routing.profile?.activeDns()
-        val settings = SettingsMapper.generatorSettings(dns)
+        val settings = SettingsMapper.generatorSettings(dns, route)
             .copy(deferRuleSets = deferRuleSets, bundledRuleSets = bundledRuleSets)
         val stored = StoredProfiles()
         val generated = EndpointSources.scope {

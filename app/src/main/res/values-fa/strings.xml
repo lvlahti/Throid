@@ -3688,4 +3688,10 @@
     <string name="lan_network_hotspot">هات‌اسپات</string>
     <string name="lan_network_usb">USB</string>
     <string name="lan_network_bluetooth">بلوتوث</string>
+    <string name="bypass_iran_apps">بای‌پس اپ‌های بانکی و داخلی ایران</string>
+    <string name="bypass_iran_apps_sum">وقتی بای‌پس ایران فعال است، اپ‌های بانکی، پرداختی و داخلی (ir.*) از VPN اندروید خارج می‌شوند تا خطای روشن بودن فیلترشکن ندهند</string>
+    <string name="desktop_per_app_bypass">بای‌پس برنامه‌ها (Per-App VPN)…</string>
+    <string name="select_iran_apps">انتخاب اپ‌های بانکی و ایرانی</string>
+    <string name="select_iran_apps_done">%d برنامه بانکی و ایرانی برای بای‌پس انتخاب شد</string>
+    <string name="route_apply_to_group">اعمال روی این گروه</string>
 </resources>

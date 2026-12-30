@@ -318,6 +318,42 @@ class CoreServiceAndConnectivityTest {
                     lanRouteRes!!.contains("\"outbound\":\"direct\""),
                 )
 
+                val shaparakRouteRes = withTimeout(15_000L) {
+                    CoreServiceClient.call {
+                        it.testRoute("""{"domain":"shaparak.ir","port":443,"network":"tcp","route_id":${bypassIran.id}}""")
+                    }
+                }
+                Log.i(TAG, "CoreService.testRoute(Bypass Iran, shaparak.ir) = $shaparakRouteRes")
+                assertNotNull(shaparakRouteRes)
+                assertTrue(
+                    "Bypass Iran must route shaparak.ir directly: $shaparakRouteRes",
+                    shaparakRouteRes!!.contains("\"outbound\":\"direct\""),
+                )
+
+                val unlistedIrRouteRes = withTimeout(15_000L) {
+                    CoreServiceClient.call {
+                        it.testRoute("""{"domain":"unlisted-bank-check-99123.ir","port":443,"network":"tcp","route_id":${bypassIran.id}}""")
+                    }
+                }
+                Log.i(TAG, "CoreService.testRoute(Bypass Iran, unlisted-bank-check-99123.ir) = $unlistedIrRouteRes")
+                assertNotNull(unlistedIrRouteRes)
+                assertTrue(
+                    "Bypass Iran must route unlisted .ir domains directly: $unlistedIrRouteRes",
+                    unlistedIrRouteRes!!.contains("\"outbound\":\"direct\""),
+                )
+
+                val irIpRouteRes = withTimeout(15_000L) {
+                    CoreServiceClient.call {
+                        it.testRoute("""{"ip":"185.143.233.1","port":443,"network":"tcp","route_id":${bypassIran.id}}""")
+                    }
+                }
+                Log.i(TAG, "CoreService.testRoute(Bypass Iran, 185.143.233.1) = $irIpRouteRes")
+                assertNotNull(irIpRouteRes)
+                assertTrue(
+                    "Bypass Iran must route Iranian IP 185.143.233.1 directly via geoip-ir: $irIpRouteRes",
+                    irIpRouteRes!!.contains("\"outbound\":\"direct\""),
+                )
+
                 SagerNet.stopService()
                 withTimeout(15_000L) { stoppedDeferred.await() }
                 if (Build.VERSION.SDK_INT >= 23) {

@@ -6,9 +6,12 @@ import android.os.ParcelFileDescriptor
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.database.ProfileManager
+import io.nekohasekai.sagernet.database.RouteManager
+import io.nekohasekai.sagernet.database.SettingsMapper
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.outbound.config.Cidrs
-import io.nekohasekai.sagernet.outbound.config.GeneratorSettings
+import io.nekohasekai.sagernet.renown.route.IranianAppPackages
 import java.net.InetAddress
 import android.net.VpnService as BaseVpnService
 
@@ -33,15 +36,25 @@ object KillSwitch {
         "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "224.0.0.0/4", "255.255.255.255/32",
     )
 
+    private fun activePerApp(): IranianAppPackages.EffectivePerApp {
+        val route = runCatching {
+            val gid = ProfileManager.getProfile(DataStore.selectedProxy)?.groupId ?: -1L
+            if (gid > 0L) RouteManager.routeFor(gid) else RouteManager.current()
+        }.getOrNull()
+        return SettingsMapper.effectivePerApp(route)
+    }
+
     /**
      * Every setting that decides what a tunnel carries, the listed apps with their uids, which a new installation
      * changes; null while the switch is off.
      */
     fun scope(): List<Any?>? {
         if (!enabled) return null
+        val perApp = activePerApp()
+        val listed = if (perApp.enabled) perApp.packages else emptyList()
         return listOf(
             DataStore.meteredNetwork, DataStore.allowBypass, DataStore.disablePrivateRangeBypass, DataStore.vpnPrivateRanges,
-            DataStore.bypass, listedApps().map { it to uidOf(it) },
+            perApp.enabled, perApp.bypass, listed.map { it to uidOf(it) },
         )
     }
 
@@ -50,9 +63,6 @@ object KillSwitch {
     } catch (_: PackageManager.NameNotFoundException) {
         null
     }
-
-    private fun listedApps(): List<String> =
-        if (DataStore.proxyApps) GeneratorSettings.splitLines(DataStore.individual) else emptyList()
 
     /**
      * Every route into the tunnel and DNS to an address inside it. With the private range bypass on, as the guard's
@@ -85,9 +95,10 @@ object KillSwitch {
     /** The apps the core's tunnel would leave out stay out of this one too, and Throne always does. */
     private fun selectApps(service: VpnService, builder: BaseVpnService.Builder) {
         val own = service.packageName
-        val packages = listedApps().filter { it != own }
-        if (!DataStore.bypass && builder.carryOnly(packages)) return
-        builder.leaveOut(listOf(own) + if (DataStore.bypass) packages else emptyList())
+        val perApp = activePerApp()
+        val packages = if (perApp.enabled) perApp.packages.filter { it != own } else emptyList()
+        if (perApp.enabled && !perApp.bypass && builder.carryOnly(packages)) return
+        builder.leaveOut(listOf(own) + if (perApp.enabled && perApp.bypass) packages else emptyList())
     }
 }
 

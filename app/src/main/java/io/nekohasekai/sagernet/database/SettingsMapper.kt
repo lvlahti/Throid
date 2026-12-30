@@ -2,6 +2,7 @@ package io.nekohasekai.sagernet.database
 
 import android.os.Build
 import android.provider.Settings
+import io.nekohasekai.sagernet.BuildConfig
 import io.nekohasekai.sagernet.Key
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.bg.ProfileValidator
@@ -16,8 +17,11 @@ import io.nekohasekai.sagernet.outbound.config.SelectorGroup
 import io.nekohasekai.sagernet.outbound.config.SelectorMember
 import io.nekohasekai.sagernet.outbound.config.SelectorStore
 import io.nekohasekai.sagernet.outbound.types.AutoSelector
+import io.nekohasekai.sagernet.renown.route.IranianAppPackages
+import io.nekohasekai.sagernet.renown.route.OfficialRoutePresets
 import io.nekohasekai.sagernet.route.RouteDns
 import io.nekohasekai.sagernet.route.RouteProfile
+import io.nekohasekai.sagernet.utils.PackageCache
 
 /**
  * DataStore -> the config generator's settings and build-time globals, and RouteManager / the profile tables -> its
@@ -60,12 +64,32 @@ object SettingsMapper {
         true
     }
 
+    /** Effective per-app VPN exclusion, merging auto-detected Iranian banking/domestic apps when Bypass Iran is active. */
+    fun effectivePerApp(route: RouteProfile?): IranianAppPackages.EffectivePerApp {
+        val autoIran = route != null && DataStore.bypassIranApps && OfficialRoutePresets.isBypassIran(route)
+        val installed = if (autoIran) {
+            runCatching { PackageCache.snapshot().installedApps.keys }.getOrDefault(emptySet())
+        } else {
+            emptySet()
+        }
+        return IranianAppPackages.mergePerApp(
+            userEnabled = DataStore.proxyApps,
+            userBypass = DataStore.bypass,
+            userPackages = GeneratorSettings.splitLines(DataStore.individual),
+            userBlockExcluded = DataStore.blockExcludedApps,
+            autoBypassIranApps = autoIran,
+            installedPackages = installed,
+            ownPackage = BuildConfig.APPLICATION_ID,
+        )
+    }
+
     /** The DNS fields come from [dns], the routing profile's own DNS (RouteDns::Current), when given. */
-    fun generatorSettings(dns: RouteDns? = null): GeneratorSettings {
+    fun generatorSettings(dns: RouteDns? = null, route: RouteProfile? = null): GeneratorSettings {
         val mixedEnabled = !DataStore.mixedInboundDisabled
         val rootMode = DataStore.rootMode
         val clashApi = DataStore.coreBoxClashApi
         val routeDns = dns ?: RouteDnsSettings.global()
+        val perApp = effectivePerApp(route)
         return GeneratorSettings(
             logLevel = DataStore.logLevel,
             ntpEnabled = DataStore.enableNtp,
@@ -95,10 +119,10 @@ object SettingsMapper {
             ipv6Enabled = DataStore.vpnIpv6,
             bypassLan = !DataStore.disablePrivateRangeBypass,
             privateRanges = DataStore.vpnPrivateRanges,
-            perAppEnabled = DataStore.proxyApps,
-            perAppBypass = DataStore.bypass,
-            perAppPackages = GeneratorSettings.splitLines(DataStore.individual),
-            blockExcludedApps = DataStore.blockExcludedApps,
+            perAppEnabled = perApp.enabled,
+            perAppBypass = perApp.bypass,
+            perAppPackages = perApp.packages,
+            blockExcludedApps = perApp.blockExcludedApps,
             excludedAppsUnidentified = excludedAppsUnidentified,
             strictPrivateDns = strictPrivateDns(),
             httpProxyEnabled = DataStore.appendHttpProxy,

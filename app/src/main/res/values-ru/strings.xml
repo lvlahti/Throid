@@ -3772,4 +3772,10 @@
     <string name="desktop_log_clear">Очистить</string>
     <string name="desktop_full_view">Полный вид</string>
     <string name="desktop_ping">Пинг</string>
+    <string name="bypass_iran_apps">Обход иранских банков и локальных приложений</string>
+    <string name="bypass_iran_apps_sum">Исключать иранские банковские, платёжные и .ir приложения из Android VPN при активном Bypass Iran</string>
+    <string name="desktop_per_app_bypass">Обход приложений (Per-App VPN)…</string>
+    <string name="select_iran_apps">Выбрать иранские и банковские приложения</string>
+    <string name="select_iran_apps_done">Выбрано %d иранских и банковских приложений для обхода</string>
+    <string name="route_apply_to_group">Использовать глобальный</string>
 </resources>

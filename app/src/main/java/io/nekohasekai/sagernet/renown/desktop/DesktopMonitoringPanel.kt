@@ -478,7 +478,7 @@ class DesktopMonitoringPanel(
         val snapshot = withContext(Dispatchers.IO) {
             val profile = SagerDatabase.proxyDao.getById(DataStore.selectedProxy)
             val group = profile?.let { SagerDatabase.groupDao.getById(it.groupId) }
-            val route = RouteManager.current()
+            val route = profile?.let { RouteManager.routeFor(it.groupId) } ?: RouteManager.current()
             val batch = if (connected && service != null) {
                 runCatching { service.liveStats(0L, 0L) }.getOrNull()
             } else null
@@ -502,7 +502,11 @@ class DesktopMonitoringPanel(
         val batch = snapshot[4] as? LiveStatsBatch
         val dbBytes = snapshot[5] as Long
 
-        val mode = if (DataStore.serviceMode == Key.MODE_VPN) "TUN / VPN" else "Local Proxy"
+        val mode = when (DataStore.serviceMode) {
+            Key.MODE_VPN -> "TUN / VPN"
+            Key.MODE_ROOT -> "Root TUN"
+            else -> "Local Proxy"
+        }
         val exitStr = if (DataStore.isWarpExit) "Cloudflare WARP" else "Selected Profile"
         val uptime = if (connected && RuntimeStatsFragment.connectedSinceElapsedMs > 0L) {
             val sec = ((SystemClock.elapsedRealtime() - RuntimeStatsFragment.connectedSinceElapsedMs) / 1000L).coerceAtLeast(0L)

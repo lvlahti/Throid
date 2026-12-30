@@ -353,10 +353,10 @@ class MainActivity : ThemedActivity(),
             val killBlocking = state == BaseService.State.Stopped &&
                 runCatching { connection.service?.isTrafficBlocked == true }.getOrDefault(false)
             val (routeName, bypassIranActive, runningLabel, inboundLabel) = withContext(Dispatchers.IO) {
-                val route = runCatching { RouteManager.current() }.getOrNull()
+                val profile = runCatching { SagerDatabase.proxyDao.getById(DataStore.selectedProxy) }.getOrNull()
+                val route = runCatching { profile?.let { RouteManager.routeFor(it.groupId) } ?: RouteManager.current() }.getOrNull()
                 val rName = route?.name?.ifBlank { "Default" } ?: "Default"
                 val isIr = OfficialRoutePresets.isBypassIran(route)
-                val profile = runCatching { SagerDatabase.proxyDao.getById(DataStore.selectedProxy) }.getOrNull()
                 val group = profile?.let { runCatching { SagerDatabase.groupDao.getById(it.groupId) }.getOrNull() }
                 val runningStr = when {
                     state == BaseService.State.Connected -> {
@@ -390,9 +390,9 @@ class MainActivity : ThemedActivity(),
             }
 
             syncingControls = true
-            val isVpn = DataStore.serviceMode == Key.MODE_VPN
-            cbTunMode.isChecked = isVpn
-            cbProxyMode.isChecked = !isVpn
+            val mode = DataStore.serviceMode
+            cbTunMode.isChecked = mode == Key.MODE_VPN || mode == Key.MODE_ROOT
+            cbProxyMode.isChecked = mode == Key.MODE_PROXY
             cbWarpMode.isChecked = DataStore.exitThrough == ExitThrough.WARP
             cbAdblockMode.isChecked = DataStore.adblockEnable
 
@@ -858,7 +858,9 @@ class MainActivity : ThemedActivity(),
             SettingsRegistry.EXIT_THROUGH.key,
             SettingsRegistry.KILL_SWITCH.key -> syncDesktopControls()
             SettingsRegistry.PROXY_APPS.key, SettingsRegistry.BYPASS_MODE.key, SettingsRegistry.INDIVIDUAL.key,
+            SettingsRegistry.BYPASS_IRAN_APPS.key,
             SettingsRegistry.CUSTOM_INBOUND.key, SettingsRegistry.DNS_OBJECT.key -> {
+                if (key == SettingsRegistry.BYPASS_IRAN_APPS.key) syncDesktopControls()
                 if (DataStore.serviceState.canStop) {
                     snackbar(getString(R.string.need_reload)).setAction(R.string.apply) {
                         SagerNet.reloadService()

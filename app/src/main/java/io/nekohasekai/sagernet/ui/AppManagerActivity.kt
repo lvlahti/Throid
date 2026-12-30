@@ -3,14 +3,17 @@ package io.nekohasekai.sagernet.ui
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.Process
+import android.view.MenuItem
 import android.view.View
 import androidx.core.view.isVisible
+import io.nekohasekai.sagernet.BuildConfig
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ktx.confirmAction
 import io.nekohasekai.sagernet.ktx.needReload
 import io.nekohasekai.sagernet.outbound.config.GeneratorSettings
+import io.nekohasekai.sagernet.renown.route.IranianAppPackages
 import io.nekohasekai.sagernet.ui.settings.InboundSettingsFragment
 import io.nekohasekai.sagernet.ui.settings.SettingsScreenActivity
 import moe.matsuri.nb4a.utils.NGUtil
@@ -146,5 +149,22 @@ class AppManagerActivity :
                 sort()
             }
         }
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId == R.id.action_select_iran_apps) {
+            whenLoaded {
+                binding.bypassGroup.check(R.id.appProxyModeBypass)
+                val installed = rows.filter { !it.byName }.map { it.packageName }
+                val matched = IranianAppPackages.resolveInstalled(installed, BuildConfig.APPLICATION_ID).toSet()
+                val rowsToSelect = rows.filter { !it.byName && it.packageName in matched }
+                rowsToSelect.flatMap(::switchedWith).mapTo(selected) { it.packageName }
+                onSelectionChanged()
+                sort()
+                snackbar(getString(R.string.select_iran_apps_done, matched.size)).show()
+            }
+            return true
+        }
+        return super.onOptionsItemSelected(item)
     }
 }

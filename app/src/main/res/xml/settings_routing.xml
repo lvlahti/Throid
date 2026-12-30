@@ -6,6 +6,11 @@
             app:key="currentRouteProfile"
             app:persistent="false"
             app:title="@string/route_profile_current" />
+        <SwitchPreference
+            app:icon="@drawable/ic_navigation_apps"
+            app:key="bypass_iran_apps"
+            app:summary="@string/bypass_iran_apps_sum"
+            app:title="@string/bypass_iran_apps" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="@string/cag_common">
