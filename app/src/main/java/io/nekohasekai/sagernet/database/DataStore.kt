@@ -59,6 +59,8 @@ object DataStore {
 
     var networkChangeResetConnections by SettingsRegistry.NETWORK_CHANGE_RESET_CONNECTIONS
     var wakeResetConnections by SettingsRegistry.WAKE_RESET_CONNECTIONS
+    var tunnelHealthMonitor by SettingsRegistry.TUNNEL_HEALTH_MONITOR
+    var tunnelHealthInterval by SettingsRegistry.TUNNEL_HEALTH_INTERVAL
 
     var appTheme by SettingsRegistry.APP_THEME
     var useSystemTheme by SettingsRegistry.USE_SYSTEM_THEME

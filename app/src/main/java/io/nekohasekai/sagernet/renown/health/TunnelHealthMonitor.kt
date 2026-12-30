@@ -147,13 +147,9 @@ class TunnelHealthMonitor(
         // ProxyInstance is recreated by each reconnect, but this budget survives in the service process.
         private val processReconnectBudget = ReconnectBudget()
 
-        fun isEnabled(): Boolean = DataStore.configurationStore.getBoolean(KEY_ENABLED, false)
+        fun isEnabled(): Boolean = DataStore.tunnelHealthMonitor
 
-        fun intervalSeconds(): Int {
-            val raw = DataStore.configurationStore.getString(KEY_INTERVAL_SEC, null)?.trim()?.toIntOrNull()
-                ?: DataStore.configurationStore.getInt(KEY_INTERVAL_SEC, DEFAULT_INTERVAL_SEC)
-            return raw.coerceIn(MIN_INTERVAL_SEC, 600)
-        }
+        fun intervalSeconds(): Int = DataStore.tunnelHealthInterval.coerceIn(MIN_INTERVAL_SEC, 600)
     }
 
     private val ownsScope = externalScope == null

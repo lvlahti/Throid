@@ -72,6 +72,18 @@ class CoreApiClientTest {
     }
 
     @Test
+    fun resolveConnectHostHandlesWildcardLoopbackAndIpv6() {
+        assertEquals("127.0.0.1", CoreApiClient.resolveConnectHost(""))
+        assertEquals("127.0.0.1", CoreApiClient.resolveConnectHost("0.0.0.0"))
+        assertEquals("127.0.0.1", CoreApiClient.resolveConnectHost("::"))
+        assertEquals("127.0.0.1", CoreApiClient.resolveConnectHost("*"))
+        assertEquals("127.0.0.2", CoreApiClient.resolveConnectHost("127.0.0.2"))
+        assertEquals("[::1]", CoreApiClient.resolveConnectHost("::1"))
+        assertEquals("[::1]", CoreApiClient.resolveConnectHost("[::1]"))
+        assertEquals("192.168.1.5", CoreApiClient.resolveConnectHost(" 192.168.1.5 "))
+    }
+
+    @Test
     fun rejectsHtmlMalformedJsonAndUnexpectedObjects() {
         for (raw in listOf("<!doctype html><html>Dashboard</html>", "{", "", "[]",
             "{}", """{"connections":"bad"}""", """{"error":"unauthorized"}""")) {

@@ -80,6 +80,22 @@ object CommandPaletteDialog {
         )
         out.add(
             PaletteItem(
+                title = activity.getString(R.string.desktop_bypass_iran),
+                subtitle = "Action · Routing",
+                searchText = "bypass iran ir banking direct toggle routing",
+                action = { activity.toggleBypassIranQuick() },
+            )
+        )
+        out.add(
+            PaletteItem(
+                title = activity.getString(R.string.desktop_per_app_bypass),
+                subtitle = "Action · Routing",
+                searchText = "per app vpn bypass exclude banking apps",
+                action = { activity.startActivity(Intent(activity, io.nekohasekai.sagernet.ui.AppManagerActivity::class.java)) },
+            )
+        )
+        out.add(
+            PaletteItem(
                 title = activity.getString(R.string.add_profile_methods_scan_qr_code),
                 subtitle = "Action · Import",
                 searchText = "scan qr camera import profile",

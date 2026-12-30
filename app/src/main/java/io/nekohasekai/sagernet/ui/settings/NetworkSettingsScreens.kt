@@ -251,8 +251,17 @@ class RoutingSettingsFragment : SettingsScreenFragment(R.xml.settings_routing) {
 
     private fun showCurrentRoute() {
         lifecycleScope.launch {
-            val name = withContext(Dispatchers.IO) { RouteManager.current().name }
-            findPreference<Preference>(KEY_CURRENT_ROUTE)?.summary = name
+            val summary = withContext(Dispatchers.IO) {
+                val global = RouteManager.current()
+                val profile = io.nekohasekai.sagernet.database.SagerDatabase.proxyDao.getById(DataStore.selectedProxy)
+                val effective = profile?.let { RouteManager.routeFor(it.groupId) } ?: global
+                if (effective.id != global.id) {
+                    "${global.name} (${effective.name})"
+                } else {
+                    global.name
+                }
+            }
+            findPreference<Preference>(KEY_CURRENT_ROUTE)?.summary = summary
         }
     }
 

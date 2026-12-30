@@ -233,3 +233,21 @@ This document records every upstream bug, security vulnerability, and reliabilit
 - **Implemented Fix:** Added `IranianAppPackages`, `SettingsRegistry.BYPASS_IRAN_APPS` (default `true`, safe `blockExcludedApps = false` when auto-enabled), `SettingsMapper.effectivePerApp()`, `KillSwitch` sync, UI toggles/menu action (`AppManagerActivity`, `DesktopMenuController`, `settings_routing.xml`), separate `.ir` suffix + LAN hostname rules and legacy 3-rule upgrade in `OfficialRoutePresets`, per-entry FakeDNS ordering in `ConfigGenerator`, raw route parity, `RouteTester` bundled rule-sets, effective route & `Root TUN` sync, `VpnConsentTest` fix + Bypass Iran emulator assertions, and 503 retry/fallback hardening.
 - **Regression Tests:** Updated `OfficialRoutePresetsTest` and added `BypassIranAndRoutingAuditTest` (JVM) plus `CoreServiceAndConnectivityTest` emulator assertions for `shaparak.ir`, unlisted `.ir`, and `185.143.233.1`.
 
+---
+
+## 22. Converted Settings & Desktop-to-Android Controls Audit — v1.2.3
+
+- **Bugs Found & Fixed:**
+  1. `renown_tunnel_health_monitor` and `renown_tunnel_health_interval` were missing from `SettingsRegistry`, lacked numeric range validation (`30..600s`), and did not offer a reload banner on change.
+  2. `DesktopMenuController` Program menu actions missed Android side-effects: `Auto-connect` skipped `BootReceiver.enabled`, `Allow LAN` wrote IPv4-only `"0.0.0.0"` instead of dual-stack `"::"` and stayed enabled when mixed inbound was disabled, and `Kill Switch` skipped Root cleanup / `networkActionsChanged()` / `enableTunRouting` reload.
+  3. `MainActivity.cbWarpMode` and `DesktopMenuController` Exit-through menu skipped `WarpClient.isGenerated()` warning/link and immediate reload for active services; extracted `MainActivity.setWarpExitEnabled()`.
+  4. `MainActivity.switchServiceMode()` skipped `SettingChecks.portConflict()`, `RootExtras.syncVpnServiceComponent()`, and Root cleanup when leaving Root mode.
+  5. `MainActivity.onPreferenceDataStoreChanged()` did not refresh the status bar when `disable_mixed_inbound`, `inbound_socks_port`, or `inbound_address` changed.
+  6. `SettingsFragment` always showed the `Root` sub-tab even without Root and hardcoded `mapFragmentToTabs()` indices; `RoutingSettingsFragment` hid group route overrides.
+  7. `Theme.applyAmoledOverlay()` required `usingNightMode()` even on fixed-dark Throne themes (`Throne QDark`, `Throne BlackSoft`), and `AppearanceSettingsFragment` kept Night Mode / AMOLED switches enabled when inapplicable.
+  8. `ConfigurationFragment.alwaysShowAddress` and `GroupFragment.compactCards` were `lazy`-cached; `ProfileRowHolder` ignored `alwaysShowAddress` when the Address column was hidden.
+  9. `CoreApiClient` hardcoded `127.0.0.1` instead of respecting custom `core_box_clash_listen_addr`.
+- **Additional Enhancement:** Added **Bypass Iran** toggle and **Per-App VPN Bypass** actions to `CommandPaletteDialog`.
+- **Regression Tests:** Added `SettingsAuditRegressionTest`, expanded `ThemePolarityTest` and `CoreApiClientTest`.
+
+

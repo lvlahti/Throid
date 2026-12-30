@@ -67,6 +67,15 @@ object CoreApiClient {
             .build()
     }
 
+    internal fun resolveConnectHost(listenAddr: String): String {
+        val host = listenAddr.trim().removeSurrounding("[", "]")
+        return when {
+            host.isEmpty() || host == "0.0.0.0" || host == "::" || host == "*" -> "127.0.0.1"
+            host.contains(':') -> "[$host]"
+            else -> host
+        }
+    }
+
     /** The native sing-box dashboard speaks gRPC; /connections is a Clash REST endpoint only. */
     fun activeEndpoint(): Pair<Int, String>? =
         clashEndpoint(DataStore.coreBoxClashApi, DataStore.coreBoxClashApiSecret)
@@ -76,13 +85,14 @@ object CoreApiClient {
 
     fun fetchConnections(): Snapshot? {
         val (port, secret) = activeEndpoint() ?: return null
-        return fetchConnections(port, secret)
+        val host = resolveConnectHost(DataStore.coreBoxClashListenAddr)
+        return fetchConnections(port, secret, host)
     }
 
     /** A missing, malformed or unavailable response is not an empty successful snapshot. */
-    internal fun fetchConnections(port: Int, secret: String): Snapshot? {
+    internal fun fetchConnections(port: Int, secret: String, host: String = "127.0.0.1"): Snapshot? {
         return try {
-            val req = buildRequest("http://127.0.0.1:$port/connections", secret).get().build()
+            val req = buildRequest("http://$host:$port/connections", secret).get().build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
                 val body = resp.body ?: return null
@@ -115,16 +125,18 @@ object CoreApiClient {
     fun closeConnection(id: String): Boolean {
         val (port, secret) = activeEndpoint() ?: return false
         if (!validConnectionId(id)) return false
+        val host = resolveConnectHost(DataStore.coreBoxClashListenAddr)
         return runCatching {
-            val req = buildRequest("http://127.0.0.1:$port/connections/$id", secret).delete().build()
+            val req = buildRequest("http://$host:$port/connections/$id", secret).delete().build()
             client.newCall(req).execute().use { it.isSuccessful || it.code == 204 }
         }.getOrDefault(false)
     }
 
     fun closeAllConnections(): Boolean {
         val (port, secret) = activeEndpoint() ?: return false
+        val host = resolveConnectHost(DataStore.coreBoxClashListenAddr)
         return runCatching {
-            val req = buildRequest("http://127.0.0.1:$port/connections", secret).delete().build()
+            val req = buildRequest("http://$host:$port/connections", secret).delete().build()
             client.newCall(req).execute().use { it.isSuccessful || it.code == 204 }
         }.getOrDefault(false)
     }

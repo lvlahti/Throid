@@ -67,7 +67,7 @@ class GroupFragment : ToolbarFragment(R.layout.layout_group), Toolbar.OnMenuItem
     }
 
     /** compactGroupCards: no link, last update or info lines; a quota bar, the time left and a refresh icon instead. */
-    private val compactCards by lazy { DataStore.compactGroupCards }
+    private val compactCards: Boolean get() = DataStore.compactGroupCards
 
     private val exportProfiles = registerForActivityResult(SaveDocument("text/plain")) { uri ->
         if (uri == null) return@registerForActivityResult

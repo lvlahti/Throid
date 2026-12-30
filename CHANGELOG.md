@@ -2,6 +2,23 @@
 
 All notable changes to **Throid** are documented in this file.
 
+## [1.2.3] - 2026-12-30
+
+### Fixed — Converted Settings & Desktop-to-Android Controls Audit
+- **Registered & validated `TunnelHealthMonitor` settings:** Added `TUNNEL_HEALTH_MONITOR` and `TUNNEL_HEALTH_INTERVAL` (`30..600s`, `reload = true`) to `SettingsRegistry` and `DataStore`, wired numeric range validation and `Ns` summary formatting in `GeneralSettingsFragment`, and cleaned up redundant `app:defaultValue` / `useSimpleSummaryProvider` XML attributes.
+- **Desktop Menu & `MainActivity` parity:**
+  - `Program → Auto-connect` now syncs `BootReceiver.enabled`.
+  - `Program → Allow LAN` now uses `DataStore.allowLanAccess`, dual-stack `SettingsRegistry.LAN_ADDRESS` (`"::"`), and disables itself when the mixed inbound is disabled.
+  - `Program → Kill Switch` now matches `GeneralSettingsFragment` (Root cleanup when stopped, `networkActionsChanged()`, and reload prompt when `enableTunRouting` is on).
+  - `Routing → Exit through` and the WARP checkbox now share `MainActivity.setWarpExitEnabled()`, warning when WARP is not registered (with a direct Settings link) and reloading active services cleanly.
+  - `MainActivity.switchServiceMode()` now checks `SettingChecks.portConflict()`, syncs `RootExtras.syncVpnServiceComponent()`, and cleans up Root rules when leaving Root mode.
+  - `MainActivity.onPreferenceDataStoreChanged()` now updates the bottom status bar when `disable_mixed_inbound`, `inbound_socks_port`, or `inbound_address` changes.
+- **Settings workstation navigation & route override clarity:** `SettingsFragment` now hides the `Root` sub-tab when Root does not apply and derives `mapFragmentToTabs()` dynamically (fixing off-by-one/missing mappings for `Backup` / `All Settings`); `RoutingSettingsFragment` shows both global and group-override route names when they differ.
+- **Theme, Night Mode & AMOLED interactions:** Added pure `Theme.supportsNightMode()`, `supportsAmoledOverlay()`, and `shouldApplyAmoledOverlay()` helpers; fixed AMOLED Black applying on fixed-dark Throne themes (`Throne QDark` / `Throne BlackSoft`) even during daytime, and disabled inapplicable Night Mode / AMOLED controls in `AppearanceSettingsFragment`.
+- **Dynamic Appearance preferences:** Changed `ConfigurationFragment.alwaysShowAddress` and `GroupFragment.compactCards` from `lazy` to dynamic getters, and displayed `host` next to the profile name in `ProfileRowHolder` when `alwaysShowAddress` is enabled and the Address column is hidden (without modifying table column widths).
+- **Custom Clash API listen host (`CoreApiClient`):** Added `resolveConnectHost()` so non-default `core_box_clash_listen_addr` values (including IPv6 loopback) are honored instead of hardcoding `127.0.0.1`.
+- **Command Palette:** Added quick actions for **Bypass Iran** toggle and **Per-App VPN Bypass**.
+
 ## [1.2.2] - 2026-12-30
 
 ### Fixed — Bypass Iran, Banking App VPN Detection & Routing Audit

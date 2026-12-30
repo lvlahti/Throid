@@ -5,14 +5,18 @@ import android.view.Menu
 import android.view.View
 import androidx.appcompat.widget.PopupMenu
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import io.nekohasekai.sagernet.BootReceiver
 import io.nekohasekai.sagernet.Key
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.SagerNet
+import io.nekohasekai.sagernet.bg.BaseService
+import io.nekohasekai.sagernet.bg.root.RootClient
 import io.nekohasekai.sagernet.bg.test.TestSpec
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.GroupRepo
 import io.nekohasekai.sagernet.database.RouteManager
 import io.nekohasekai.sagernet.database.SagerDatabase
+import io.nekohasekai.sagernet.database.SettingsRegistry
 import io.nekohasekai.sagernet.ktx.needReload
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 import io.nekohasekai.sagernet.ktx.runOnMainDispatcher
@@ -64,10 +68,11 @@ class DesktopMenuController(
             isCheckable = true
             isChecked = DataStore.rememberEnable
         }
-        val lanEnabled = DataStore.inboundAddress == "0.0.0.0" || DataStore.inboundAddress == "::"
+        val lanEnabled = DataStore.allowLanAccess
         val allowLan = m.add(1, 106, 5, R.string.allow_access).apply {
             isCheckable = true
             isChecked = lanEnabled
+            isEnabled = !DataStore.mixedInboundDisabled
         }
         val killSwitch = m.add(1, 109, 6, R.string.kill_switch).apply {
             isCheckable = true
@@ -95,18 +100,30 @@ class DesktopMenuController(
                     activity.startActivity(Intent(activity, ScannerActivity::class.java))
                 }
                 105 -> {
-                    DataStore.rememberEnable = !remember.isChecked
+                    val next = !remember.isChecked
+                    DataStore.rememberEnable = next
+                    BootReceiver.enabled = next
                     onControlsChanged()
                 }
                 106 -> {
-                    DataStore.inboundAddress = if (allowLan.isChecked) "127.0.0.1" else "0.0.0.0"
+                    DataStore.inboundAddress =
+                        if (allowLan.isChecked) SettingsRegistry.LOOPBACK_ADDRESS else SettingsRegistry.LAN_ADDRESS
                     needReload()
                     onControlsChanged()
                 }
                 109 -> {
                     val next = !killSwitch.isChecked
                     DataStore.killSwitch = next
-                    if (!next) SagerNet.killSwitchOff()
+                    if (!next) {
+                        SagerNet.killSwitchOff()
+                        val state = DataStore.serviceState
+                        if (DataStore.rootMode && (state == BaseService.State.Stopped || state == BaseService.State.Idle) && RootClient.notDenied) {
+                            runOnDefaultDispatcher { runCatching { RootClient.cleanup() } }
+                        }
+                    } else {
+                        SagerNet.networkActionsChanged()
+                    }
+                    if (DataStore.enableTunRouting) needReload()
                     onControlsChanged()
                 }
                 110 -> {
@@ -285,14 +302,10 @@ class DesktopMenuController(
                     activateOfficialPreset(spec.id)
                 }
                 item.itemId == 421 -> {
-                    DataStore.exitThrough = ExitThrough.SERVER
-                    needReload()
-                    onControlsChanged()
+                    activity.setWarpExitEnabled(false)
                 }
                 item.itemId == 422 -> {
-                    DataStore.exitThrough = ExitThrough.WARP
-                    needReload()
-                    onControlsChanged()
+                    activity.setWarpExitEnabled(true)
                 }
                 item.itemId == 403 -> {
                     DataStore.adblockEnable = !adblockItem.isChecked

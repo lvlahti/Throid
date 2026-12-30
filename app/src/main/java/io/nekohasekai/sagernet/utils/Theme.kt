@@ -53,9 +53,9 @@ object Theme {
         applyAmoledOverlay(context)
     }
 
-    // Night mode with AMOLED black: the black overlay goes on top of the theme
+    // Night mode with AMOLED black: the black overlay goes on top of any dark theme (including fixed-dark Throne themes)
     private fun applyAmoledOverlay(context: Context) {
-        if (DataStore.amoledTheme && usingNightMode() && !isFixedLightTheme()) {
+        if (shouldApplyAmoledOverlay(DataStore.amoledTheme, effectiveTheme(), usingMonetTheme(), usingNightMode())) {
             context.theme.applyStyle(R.style.Theme_SagerNet_Amoled, true)
             // White falls back to Black at night, whose app bar (colorPrimary) is dark grey; OLED makes it black.
             // Not under Monet, so the Monet colours are not flattened to black
@@ -77,6 +77,27 @@ object Theme {
 
     fun isFixedLightTheme(theme: Int = effectiveTheme()): Boolean =
         theme == THRONE_FLATGRAY || theme == THRONE_LIGHTBLUE || theme == THRONE_SOFTPINK
+
+    fun supportsNightMode(theme: Int = effectiveTheme(), monet: Boolean = usingMonetTheme()): Boolean =
+        monet || (!isFixedDarkTheme(theme) && !isFixedLightTheme(theme))
+
+    fun supportsAmoledOverlay(theme: Int = effectiveTheme(), monet: Boolean = usingMonetTheme()): Boolean =
+        monet || !isFixedLightTheme(theme)
+
+    fun shouldApplyAmoledOverlay(
+        amoledEnabled: Boolean,
+        theme: Int,
+        monet: Boolean,
+        nightMode: Boolean,
+    ): Boolean {
+        val dark = when {
+            monet -> nightMode
+            isFixedDarkTheme(theme) -> true
+            isFixedLightTheme(theme) -> false
+            else -> nightMode
+        }
+        return amoledEnabled && dark
+    }
 
     fun isDarkTheme(): Boolean = when {
         usingMonetTheme() -> usingNightMode()

@@ -132,7 +132,7 @@ class ConfigurationFragment : ToolbarFragment(R.layout.layout_group_list),
     private val pickedId: Long get() = arguments?.getLong(ARG_PICKED_ID) ?: 0L
     private val pickedGroup: Long get() = arguments?.getLong(ARG_PICKED_GROUP) ?: 0L
 
-    val alwaysShowAddress by lazy { DataStore.alwaysShowAddress }
+    val alwaysShowAddress: Boolean get() = DataStore.alwaysShowAddress
     val compactRows: Boolean get() = DataStore.compactProfileRows
     private var landscape = false
 

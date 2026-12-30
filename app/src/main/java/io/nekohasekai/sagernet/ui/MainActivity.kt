@@ -35,6 +35,8 @@ import io.nekohasekai.sagernet.aidl.TrafficDataBatch
 import io.nekohasekai.sagernet.bg.BaseService
 import io.nekohasekai.sagernet.bg.SagerConnection
 import io.nekohasekai.sagernet.bg.VpnAuthClient
+import io.nekohasekai.sagernet.bg.root.RootClient
+import io.nekohasekai.sagernet.bg.root.RootExtras
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.GroupRepo
 import io.nekohasekai.sagernet.database.ProfileManager
@@ -66,7 +68,10 @@ import io.nekohasekai.sagernet.renown.stats.RuntimeStatsFragment
 import io.nekohasekai.sagernet.renown.stats.TrafficHistoryFragment
 import io.nekohasekai.sagernet.ui.route.RouteImports
 import io.nekohasekai.sagernet.ui.settings.DnsSettingsFragment
+import io.nekohasekai.sagernet.ui.settings.SettingChecks
+import io.nekohasekai.sagernet.ui.settings.WarpSettingsFragment
 import io.nekohasekai.sagernet.ui.settings.XrayGeoSettingsFragment
+import io.nekohasekai.sagernet.ui.warp.WarpClient
 import io.nekohasekai.sagernet.utils.LanAddresses
 import io.nekohasekai.sagernet.utils.AppShortcuts
 import io.nekohasekai.sagernet.utils.PlatformNotifications
@@ -305,12 +310,7 @@ class MainActivity : ThemedActivity(),
         // WARP toggle
         cbWarpMode.setOnCheckedChangeListener { _, isChecked ->
             if (syncingControls) return@setOnCheckedChangeListener
-            val next = if (isChecked) ExitThrough.WARP else ExitThrough.SERVER
-            if (DataStore.exitThrough != next) {
-                DataStore.exitThrough = next
-                needReload()
-                syncDesktopControls()
-            }
+            setWarpExitEnabled(isChecked)
         }
 
         // AdBlock toggle
@@ -763,17 +763,45 @@ class MainActivity : ThemedActivity(),
 
     fun startSelectedProfile() = startFromUi()
 
+    fun toggleBypassIranQuick() = desktopMenu.toggleBypassIran()
+
+    fun setWarpExitEnabled(enabled: Boolean) {
+        if (enabled) DataStore.exitThrough = ExitThrough.WARP
+        else if (DataStore.isWarpExit) DataStore.exitThrough = ExitThrough.SERVER
+        syncDesktopControls()
+        if (enabled && !WarpClient.isGenerated()) {
+            snackbar(getString(R.string.warp_not_generated))
+                .setAction(R.string.settings) {
+                    openSettingsScreen(WarpSettingsFragment::class.java.name, getString(R.string.exit_through))
+                }
+                .show()
+        } else if (DataStore.serviceState.started) {
+            SagerNet.reloadService()
+        }
+    }
+
     fun switchServiceMode(targetMode: String) {
         if (DataStore.serviceMode == targetMode) {
             syncDesktopControls()
             return
         }
+        val conflict = SettingChecks.portConflict(mapOf(SettingsRegistry.SERVICE_MODE.key to targetMode))
+        if (conflict.isNotEmpty()) {
+            syncDesktopControls()
+            snackbar(conflict).show()
+            return
+        }
         val wasRunning = DataStore.serviceState.canStop
+        val wasRoot = DataStore.rootMode
         lifecycleScope.launch {
             if (wasRunning) {
                 withContext(Dispatchers.IO) { SagerNet.stopServiceAndWait() }
             }
+            RootExtras.syncVpnServiceComponent(this@MainActivity, targetMode)
             DataStore.serviceMode = targetMode
+            if (wasRoot && targetMode != Key.MODE_ROOT && RootClient.notDenied) {
+                withContext(Dispatchers.IO) { runCatching { RootClient.cleanup() }.onFailure { Logs.w(it) } }
+            }
             onBinderDied()
             syncDesktopControls()
             if (wasRunning) startSelectedProfile()
@@ -856,7 +884,10 @@ class MainActivity : ThemedActivity(),
             SettingsRegistry.CURRENT_ROUTE_ID.key,
             SettingsRegistry.ADBLOCK_ENABLE.key,
             SettingsRegistry.EXIT_THROUGH.key,
-            SettingsRegistry.KILL_SWITCH.key -> syncDesktopControls()
+            SettingsRegistry.KILL_SWITCH.key,
+            SettingsRegistry.DISABLE_MIXED_INBOUND.key,
+            SettingsRegistry.INBOUND_SOCKS_PORT.key,
+            SettingsRegistry.INBOUND_ADDRESS.key -> syncDesktopControls()
             SettingsRegistry.PROXY_APPS.key, SettingsRegistry.BYPASS_MODE.key, SettingsRegistry.INDIVIDUAL.key,
             SettingsRegistry.BYPASS_IRAN_APPS.key,
             SettingsRegistry.CUSTOM_INBOUND.key, SettingsRegistry.DNS_OBJECT.key -> {

@@ -161,18 +161,24 @@ class SettingsFragment : ToolbarFragment(R.layout.layout_settings_desktop),
     }
 
     private fun subTabsFor(primary: Int): List<SubTabSpec> = when (primary) {
-        TAB_BASIC -> listOf(
-            SubTabSpec(R.string.settings_general, GeneralSettingsFragment::class.java),
-            SubTabSpec(R.string.settings_appearance, AppearanceSettingsFragment::class.java),
-            SubTabSpec(R.string.cag_connection, InboundSettingsFragment::class.java),
-            SubTabSpec(R.string.settings_testing, TestingSettingsFragment::class.java),
-            SubTabSpec(R.string.subscription, SubscriptionSettingsFragment::class.java),
-            SubTabSpec(R.string.network_actions, io.nekohasekai.sagernet.ui.settings.NetworkActionsFragment::class.java),
-            SubTabSpec(R.string.root_settings, io.nekohasekai.sagernet.ui.settings.RootSettingsFragment::class.java),
-            SubTabSpec(R.string.settings_core, CoreSettingsFragment::class.java),
-            SubTabSpec(R.string.settings_diagnostics, DiagnosticsFragment::class.java),
-            SubTabSpec(R.string.settings_backup, BackupFragment::class.java),
-        )
+        TAB_BASIC -> buildList {
+            add(SubTabSpec(R.string.settings_general, GeneralSettingsFragment::class.java))
+            add(SubTabSpec(R.string.settings_appearance, AppearanceSettingsFragment::class.java))
+            add(SubTabSpec(R.string.cag_connection, InboundSettingsFragment::class.java))
+            add(SubTabSpec(R.string.settings_testing, TestingSettingsFragment::class.java))
+            add(SubTabSpec(R.string.subscription, SubscriptionSettingsFragment::class.java))
+            add(SubTabSpec(R.string.network_actions, io.nekohasekai.sagernet.ui.settings.NetworkActionsFragment::class.java))
+            val showRoot = (io.nekohasekai.sagernet.bg.root.RootClient.available ||
+                io.nekohasekai.sagernet.database.DataStore.rootMode ||
+                io.nekohasekai.sagernet.database.DataStore.rootVpnRedirect) &&
+                io.nekohasekai.sagernet.database.DataStore.serviceMode != io.nekohasekai.sagernet.Key.MODE_PROXY
+            if (showRoot) {
+                add(SubTabSpec(R.string.root_settings, io.nekohasekai.sagernet.ui.settings.RootSettingsFragment::class.java))
+            }
+            add(SubTabSpec(R.string.settings_core, CoreSettingsFragment::class.java))
+            add(SubTabSpec(R.string.settings_diagnostics, DiagnosticsFragment::class.java))
+            add(SubTabSpec(R.string.settings_backup, BackupFragment::class.java))
+        }
         TAB_ROUTING -> listOf(
             SubTabSpec(R.string.settings_routing, RoutingSettingsFragment::class.java),
             SubTabSpec(R.string.settings_dns, DnsSettingsFragment::class.java),
@@ -196,24 +202,18 @@ class SettingsFragment : ToolbarFragment(R.layout.layout_settings_desktop),
         else -> emptyList()
     }
 
-    private fun mapFragmentToTabs(className: String): Pair<Int, Int>? = when (className) {
-        GeneralSettingsFragment::class.java.name -> TAB_BASIC to 0
-        AppearanceSettingsFragment::class.java.name -> TAB_BASIC to 1
-        InboundSettingsFragment::class.java.name -> TAB_BASIC to 2
-        TestingSettingsFragment::class.java.name -> TAB_BASIC to 3
-        SubscriptionSettingsFragment::class.java.name -> TAB_BASIC to 4
-        io.nekohasekai.sagernet.ui.settings.NetworkActionsFragment::class.java.name -> TAB_BASIC to 5
-        io.nekohasekai.sagernet.ui.settings.RootSettingsFragment::class.java.name -> TAB_BASIC to 6
-        CoreSettingsFragment::class.java.name -> TAB_BASIC to 7
-        DiagnosticsFragment::class.java.name -> TAB_BASIC to 8
-        RoutingSettingsFragment::class.java.name -> TAB_ROUTING to 0
-        DnsSettingsFragment::class.java.name -> TAB_ROUTING to 1
-        DnsAdvancedSettingsFragment::class.java.name -> TAB_ROUTING to 2
-        WarpSettingsFragment::class.java.name -> TAB_ROUTING to 3
-        XrayGeoSettingsFragment::class.java.name -> TAB_ROUTING to 4
-        TunSettingsFragment::class.java.name -> TAB_TUN to 0
-        PresetSettingsFragment::class.java.name -> TAB_PRESETS to 0
-        else -> null
+    private fun mapFragmentToTabs(className: String): Pair<Int, Int>? {
+        for (primary in TAB_BASIC..TAB_INTEGRATION) {
+            val idx = subTabsFor(primary).indexOfFirst { it.fragmentClass?.name == className }
+            if (idx >= 0) return primary to idx
+        }
+        return null
+    }
+
+    fun refreshSubTabs() {
+        val subs = subTabsFor(activePrimary)
+        activeSub = activeSub.coerceIn(0, (subs.size - 1).coerceAtLeast(0))
+        renderTabChrome()
     }
 
     private fun selectPrimaryTab(primary: Int, subIndex: Int) {

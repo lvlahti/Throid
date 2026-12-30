@@ -12,10 +12,12 @@ import android.widget.LinearLayout
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.preference.EditTextPreference
 import androidx.preference.MultiSelectListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceDataStore
 import androidx.preference.SwitchPreference
+import io.nekohasekai.sagernet.ui.SettingsFragment
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.nekohasekai.sagernet.BootReceiver
@@ -138,6 +140,12 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
             UpdateScheduler.schedule(enabled = newValue as Boolean)
             true
         }
+        checkInt(SettingsRegistry.TUNNEL_HEALTH_INTERVAL.key, R.string.invalid_number, blankAs = 60) { it in 30..600 }
+        pref<EditTextPreference>(SettingsRegistry.TUNNEL_HEALTH_INTERVAL.key).summaryProvider =
+            Preference.SummaryProvider<EditTextPreference> {
+                val sec = it.text?.trim()?.toIntOrNull()?.coerceIn(30, 600) ?: 60
+                "${sec}s"
+            }
     }
 
     /** The root manager asks first; without root the mode stays. */
@@ -150,6 +158,7 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
         serviceMode.value = Key.MODE_ROOT
         RootExtras.syncVpnServiceComponent(requireContext())
         rootSettings.isVisible = true
+        (parentFragment as? SettingsFragment)?.refreshSubTabs()
     }
 
     /**
@@ -173,6 +182,7 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
     private fun showRootSettings(mode: String = DataStore.serviceMode) {
         val root = RootClient.available || DataStore.rootMode
         rootSettings.isVisible = (root || DataStore.rootVpnRedirect) && mode != Key.MODE_PROXY
+        (parentFragment as? SettingsFragment)?.refreshSubTabs()
         killSwitch.setSummary(if (root) R.string.kill_switch_summary_root else R.string.kill_switch_summary)
         val values = resources.getStringArray(R.array.service_mode_values)
         val keep = values.indices.filter { root || values[it] != Key.MODE_ROOT }
@@ -248,29 +258,40 @@ class AppearanceSettingsFragment : SettingsScreenFragment(R.xml.settings_appeara
     override fun bind() {
         val appTheme = pref<ColorPickerPreference>(SettingsRegistry.APP_THEME.key)
         val useSystemTheme = pref<SwitchPreference>(SettingsRegistry.USE_SYSTEM_THEME.key)
+        val nightTheme = pref<SimpleMenuPreference>(SettingsRegistry.NIGHT_THEME.key)
+        val amoledTheme = pref<SwitchPreference>(SettingsRegistry.AMOLED_THEME.key)
+        fun syncThemeOptions(theme: Int = Theme.effectiveTheme(), monet: Boolean = Theme.usingMonetTheme()) {
+            nightTheme.isEnabled = Theme.supportsNightMode(theme, monet)
+            amoledTheme.isEnabled = Theme.supportsAmoledOverlay(theme, monet)
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             useSystemTheme.isVisible = false
         } else {
             useSystemTheme.setOnPreferenceChangeListener { _, newValue ->
-                appTheme.isEnabled = !(newValue as Boolean)
+                val monet = newValue as Boolean
+                appTheme.isEnabled = !monet
+                syncThemeOptions(monet = monet)
                 applyThemeInstantly()
                 true
             }
             appTheme.isEnabled = !DataStore.useSystemTheme
         }
-        appTheme.setOnPreferenceChangeListener { _, _ ->
+        appTheme.setOnPreferenceChangeListener { _, newValue ->
+            val picked = (newValue as? Int) ?: Theme.effectiveTheme()
+            syncThemeOptions(theme = picked, monet = Theme.usingMonetTheme())
             applyThemeInstantly()
             true
         }
-        pref<SimpleMenuPreference>(SettingsRegistry.NIGHT_THEME.key).setOnPreferenceChangeListener { _, newTheme ->
+        nightTheme.setOnPreferenceChangeListener { _, newTheme ->
             Theme.applyNightTheme((newTheme as String).toInt())
             true
         }
         // AMOLED black: recreate the host so the overlay is applied or removed
-        pref<SwitchPreference>(SettingsRegistry.AMOLED_THEME.key).setOnPreferenceChangeListener { _, _ ->
+        amoledTheme.setOnPreferenceChangeListener { _, _ ->
             applyThemeInstantly()
             true
         }
+        syncThemeOptions()
         pref<SimpleMenuPreference>(SettingsRegistry.APP_LANGUAGE.key).setOnPreferenceChangeListener { _, newValue ->
             AppLocale.apply(newValue as String)
             true

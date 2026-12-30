@@ -417,6 +417,16 @@ internal class ProfileRowHolder(view: View, private val adapter: ProfileListAdap
         val rawAddr = profile.displayAddress()
         val hostOnly = extractHost(rawAddr)
         val portNum = profile.outbound.serverPort
+        name.text = if (
+            adapter.host?.alwaysShowAddress == true &&
+            !address.isVisible &&
+            profile.outbound.name.isNotBlank() &&
+            hostOnly.isNotBlank()
+        ) {
+            "${profile.displayName()} · $hostOnly"
+        } else {
+            profile.displayName()
+        }
         address.text = hostOnly.ifBlank { "—" }
         portView?.text = if (portNum > 0) portNum.toString() else "—"
 
